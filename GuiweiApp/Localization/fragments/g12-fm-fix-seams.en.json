@@ -1,0 +1,15 @@
+{
+  "「%@」所在的磁盘已不可用，已回到「%@」": "The disk containing “%@” is no longer available. Went back to “%@”",
+  "侧栏「收藏」里你自己加的文件夹会被移除，个人、桌面、文稿、下载、应用程序这些默认项保留。不会删除任何文件夹本身。": "The folders you added to Favorites in the sidebar will be removed. Default items such as Home, Desktop, Documents, Downloads and Applications stay. No folders themselves are deleted.",
+  "共 1 项": "1 item",
+  "已剪切 1 项": "Cut 1 item",
+  "已复制 1 项": "Copied 1 item",
+  "显示 %lld 项，共 1 项": "Showing %lld of 1 item",
+  "暂时无法读取「%@」": "Can’t read “%@” right now",
+  "暂时无法读取「%@」，先显示上次的内容": "Can’t read “%@” right now. Showing what was there before",
+  "最近 %lld 项 · 自己添加的收藏 %lld 项": "%lld recent · %lld favorites you added",
+  "清除收藏": "Clear Favorites",
+  "清除自己添加的收藏…": "Clear Favorites You Added…",
+  "清除自己添加的收藏？": "Clear the favorites you added?",
+  "磁盘或网络卷暂时没有响应。Filewise 没有离开这个文件夹，等一会儿再点重试。": "The disk or network volume isn’t responding right now. Filewise stayed in this folder. Wait a moment, then try again."
+}

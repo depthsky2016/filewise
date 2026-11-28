@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+.swiftpm/
+dist/
+*.dmg
+*.gguf
+# python3 Localization/loc.py build 的产物
+GuiweiApp/Localization/generated/
+# 老式脚本的输出位置
+/Filewise.app

@@ -1,0 +1,5 @@
+{
+  "已拷贝 %lld 项": "Copied %lld items",
+  "已撤销 %lld 项，%lld 项跳过（%@）": "Undid %lld item(s), skipped %lld (%@)",
+  "文件已被移动或原位置被占用": "file moved or original location occupied"
+}

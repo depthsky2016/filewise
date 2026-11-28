@@ -1,0 +1,6 @@
+{
+  "重启以更新": "Restart to Update",
+  "重启以更新到 %@": "Restart to Update to %@",
+  "新版 %@ 已下载好，点一下重启就能用上；不点的话，下次退出 Filewise 时会自动装好": "Version %@ is downloaded. Restart now to start using it, or it installs the next time you quit Filewise.",
+  "新版 %@ 已下载好 · 重启以更新": "Version %@ is ready · Restart to Update"
+}

@@ -1,0 +1,8 @@
+{
+  "对方报回的「%@」不在接收位置，没有处理": "The sending app reported “%@” outside the receiving location, so it wasn’t touched",
+  "关闭窗格": "Close Pane",
+  "%@（找回的原件）": "%@ (recovered original)",
+  "其中 %lld 项的原位置已经有了别的文件，不会覆盖：会改成同一文件夹里的「名称（找回的原件）」。": "%lld of them have another file in their original place. Nothing will be overwritten: they’ll be renamed to “Name (recovered original)” in the same folder.",
+  "以后再说": "Later",
+  "「总是移动」在不同磁盘之间也会移动：拷到这边之后，原来那个磁盘上的文件会被移除。": "“Always move” also moves between different disks: once copied here, the file on the original disk is removed."
+}

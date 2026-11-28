@@ -1,0 +1,21 @@
+{
+  "把 {product} 加进「{permission}」": "Add {product} to “{permission}”",
+  "用于：{reason}": "Needed for: {reason}",
+  "把左边的图标拖进右边的列表，或点列表下方的 +，选择 {product}": "Drag the icon into the list on the right, or click + below it and choose {product}",
+  "在列表里找到 {product}": "Find {product} in the list",
+  "打开 {product} 右边的开关": "Turn on the switch next to {product}",
+  "回到这里，授权后自动继续": "Come back here — it continues automatically",
+  "列表里已有 {product} 但开关没反应：先按 − 删掉再重新加": "Already listed but not working: press − then add it again",
+  "开了开关仍没反应：退出 {product} 再打开": "Still not working: quit {product} and reopen it",
+  "等待授权中…": "Waiting for permission…",
+  "✓ 已授权": "✓ Granted",
+  "已拖进列表 · 现在打开右边的开关": "Added to the list · now turn on the switch",
+  "列表没接住 · 点列表下方的 +，或用「在访达中显示」从访达拖": "The list didn’t take it · click + below it, or use “Show in Finder” and drag from there",
+  "在访达中显示": "Show in Finder",
+  "这次先不用": "Not now",
+  "重新打开设置": "Reopen Settings",
+  "拖到系统设置的列表里": "Drag into the System Settings list",
+  "完全磁盘访问权限": "Full Disk Access",
+  "读取文件内容来起名": "reading file contents to suggest names",
+  "查看这个文件夹": "viewing this folder"
+}

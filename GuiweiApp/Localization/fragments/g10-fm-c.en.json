@@ -1,0 +1,12 @@
+{
+  "「%@」不可用：文件夹不存在，或所在磁盘未挂载": "“%@” is unavailable: the folder doesn't exist or its disk isn't mounted",
+  "全选": "Select All",
+  "反向选择": "Invert Selection",
+  "实用工具": "Utilities",
+  "将当前文件夹加入收藏": "Add Current Folder to Favorites",
+  "显示隐藏文件": "Show Hidden Files",
+  "编辑路径": "Edit Path",
+  "路径不存在：%@": "Path doesn't exist: %@",
+  "这一层的子文件夹": "Subfolders at this level",
+  "（没有子文件夹）": "(No subfolders)"
+}

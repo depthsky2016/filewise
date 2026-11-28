@@ -1,0 +1,2 @@
+/* Filewise — system permission prompts (en) */
+"NSAppleEventsUsageDescription" = "Filewise uses Finder to empty the Trash and to read the folder you are currently viewing.";
