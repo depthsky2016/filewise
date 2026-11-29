@@ -123,6 +123,9 @@ enum Telemetry {
         case flowResult(flow: String, ok: Bool, reason: String?, ms: Int)
         case permissionResult(kind: String, status: String)
         case emptyStateShown(screen: String)
+        // 家族导流卡（2026-11-29）：宿主即 product=filewise；target 为登记表 key，slot 为 top/bottom，primary 主卡 / 展开后的其余。
+        case familyImpression(target: String, slot: String, primary: Bool)
+        case familyClick(target: String, slot: String, primary: Bool)
 
         var type: String {
             switch self {
@@ -146,7 +149,14 @@ enum Telemetry {
             case .flowResult: return "flow_result"
             case .permissionResult: return "permission_result"
             case .emptyStateShown: return "empty_state_shown"
+            case .familyImpression: return "family_impression"
+            case .familyClick: return "family_click"
             }
+        }
+
+        /// `target.slot.primary`（或 more），与 Shotbox 同一形状（走 sanitize 的第二种形状：字母数字 . - _，≤32）
+        static func familyExtra(target: String, slot: String, primary: Bool) -> String {
+            "\(target).\(slot).\(primary ? "primary" : "more")"
         }
 
         // (extra, primary, secondary)
@@ -175,6 +185,8 @@ enum Telemetry {
                 return ("\(f).\(ok ? "ok" : (r ?? "unknown"))", Double(ms), 0)
             case .permissionResult(let k, let s): return ("\(k).\(s)", 0, 0)
             case .emptyStateShown(let scr): return (scr, 0, 0)
+            case .familyImpression(let t, let s, let p), .familyClick(let t, let s, let p):
+                return (Self.familyExtra(target: t, slot: s, primary: p), 0, 0)
             }
         }
     }

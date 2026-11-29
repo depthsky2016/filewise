@@ -37,9 +37,11 @@ struct GeneralSettings: View {
     @State private var showingClearFavoritesConfirmation = false
     @Bindable private var naming = NamingStore.shared   // 单一可观察源：didSet 自动落盘，无需 onChange，与工具栏开关实时同步
     @StateObject private var loc = Loc.shared
+    @StateObject private var family = FamilyCardModel.live()
 
     var body: some View {
         Form {
+            FamilyCard(model: family)   // 家族导流标准卡：第一屏顶部；没有可显示的作品时整块不出现
             Section(L("界面语言")) {
                 Picker(L("语言"), selection: Binding(
                     get: { loc.override ?? "system" },
