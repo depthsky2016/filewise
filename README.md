@@ -1,8 +1,8 @@
 # Filewise
 
-Mac 上的文件管理器。它在本机读文件里写了什么，把「下载 (3).pdf」这类名字改成看得懂的，先列一张对照表，你勾了才改，改完可以撤销。
+English: A file manager for Mac. It reads what is inside your files on your own machine and renames them into names you can understand. [Read in English](README.en.md)
 
-[English](README.en.md)
+Mac 上的文件管理器。它在本机读文件里写了什么，把「下载 (3).pdf」这类名字改成看得懂的，先列一张对照表，你勾了才改，改完可以撤销。
 
 ![Filewise 整理前后的对照表](https://filewise.gatheon.com/assets/shots/filewise-case-2-organized-zh.webp)
 
