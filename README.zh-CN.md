@@ -4,6 +4,12 @@
 
 <p align="center"><b>按文件里写了什么来起名。免费开源的 Mac 文件整理工具，像 Hazel，但不用写规则，全部在本机完成。</b></p>
 
+<p align="center">
+  <a href="https://filewise.gatheon.com/?ct=github-filewise-badge"><img src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-filewise.gatheon.com-1C6FD1?style=for-the-badge&logo=safari&logoColor=white" height="40" alt="官网: filewise.gatheon.com"></a>
+  &nbsp;
+  <a href="https://github.com/depthsky2016/filewise/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-%E5%85%8D%E8%B4%B9%20%C2%B7%20Mac-1F1A13?style=for-the-badge&logo=apple&logoColor=white" height="40" alt="下载"></a>
+</p>
+
 <p align="center"><a href="README.md">English</a> · 中文 · <a href="https://filewise.gatheon.com/?ct=github-filewise">官网</a> · <a href="https://github.com/depthsky2016/filewise/releases/latest">下载</a></p>
 
 <p align="center">

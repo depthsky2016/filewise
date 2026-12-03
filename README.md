@@ -4,6 +4,12 @@
 
 <p align="center"><b>Rename files by what is inside them. A free, open-source Hazel alternative for Mac that needs no rules and runs entirely on your machine.</b></p>
 
+<p align="center">
+  <a href="https://filewise.gatheon.com/en/?ct=github-filewise-badge"><img src="https://img.shields.io/badge/Website-filewise.gatheon.com-1C6FD1?style=for-the-badge&logo=safari&logoColor=white" height="40" alt="Website: filewise.gatheon.com"></a>
+  &nbsp;
+  <a href="https://github.com/depthsky2016/filewise/releases/latest"><img src="https://img.shields.io/badge/Download-Free%20%C2%B7%20Mac-1F1A13?style=for-the-badge&logo=apple&logoColor=white" height="40" alt="Download"></a>
+</p>
+
 <p align="center">English · <a href="README.zh-CN.md">中文</a> · <a href="https://filewise.gatheon.com/en/?ct=github-filewise">Website</a> · <a href="https://github.com/depthsky2016/filewise/releases/latest">Download</a></p>
 
 <p align="center">
