@@ -1,121 +1,147 @@
-# Filewise
+<p align="center"><img src="assets/icon-1024.png" width="96" alt="Filewise"></p>
 
-English: A file manager for Mac. It reads what is inside your files on your own machine and renames them into names you can understand. [Read in English](README.en.md)
+<h1 align="center">Filewise</h1>
 
-Mac 上的文件管理器。它在本机读文件里写了什么，把「下载 (3).pdf」这类名字改成看得懂的，先列一张对照表，你勾了才改，改完可以撤销。
+<p align="center"><b>Rename files by what is inside them. A free, open-source Hazel alternative for Mac that needs no rules and runs entirely on your machine.</b></p>
 
-![Filewise 整理前后的对照表](https://filewise.gatheon.com/assets/shots/filewise-case-2-organized-zh.webp)
+<p align="center">English · <a href="README.zh-CN.md">中文</a> · <a href="https://filewise.gatheon.com/en/?ct=github-filewise">Website</a> · <a href="https://github.com/depthsky2016/filewise/releases/latest">Download</a></p>
 
-## 它做什么
+<p align="center">
+  <a href="https://github.com/depthsky2016/filewise/stargazers"><img src="https://img.shields.io/github/stars/depthsky2016/filewise?style=flat-square" alt="Stars"></a>
+  <a href="https://github.com/depthsky2016/filewise/releases/latest"><img src="https://img.shields.io/github/v/release/depthsky2016/filewise?style=flat-square&label=version" alt="Version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B%20·%20Apple%20silicon-black?style=flat-square&logo=apple" alt="macOS 14+">
+</p>
 
-- 读内容起名。PDF、Office 文档和文本直接读，扫描件和截图用系统自带的 Vision 做中英文文字识别，再按「何时、谁、什么类型、关于什么」起名。
-- 先出对照表。每一行写着它读到了什么、建议的新名字和把握高低，勾选之后才会改名。
-- 可以撤销。每次改名都记在撤销日志里，一键回到原来的名字。
-- 读不懂就保留原名。读出来是乱码或信号太弱的文件，它不会硬编一个名字。
-- 不删除文件。它只改名和移动。
-- 在后台看着下载和桌面这些文件落地的地方，文件一到就先读好、备好方案，你回头确认即可。
-- 也是一个日常能用的文件管理器：标签页、双栏、搜索、预览；在设置里开启内容索引后，还能按文件里的词搜。
+![Filewise before and after table](https://filewise.gatheon.com/assets/shots/filewise-case-2-organized-en.webp)
 
-官网：https://filewise.gatheon.com
+```sh
+brew install --cask gatheon-apps/tap/filewise
+```
 
-## 一次真实的整理
+## Filewise and Hazel
 
-下面的数字来自官网的一篇实测记录。13 个虚构的演示文件，名字都是 IMG_4821、扫描件0007、下载 (3) 这一类，合计约 2.6 MB。机器是 M3 芯片、16 GB 内存的 Mac。
+Hazel is the classic Mac folder-automation app: you write rules ("if the name contains *invoice*, move it to Finance"), and it runs them. Filewise starts from the other end. It reads the file, then proposes a name, so a scan called `Scan0007.pdf` gets a name like `2026-07-01_Lease agreement.pdf` without any rule written for it.
 
-- 第一次整理用了 21.4 秒，其中包含把本地模型载入内存的时间；模型已经载入后，重新整理同一批文件用了 1.0 秒。
-- 9 个文件得到改名建议：6 个准确，1 个大致对，2 个不对。另外 4 个保留了原名。
-- 3 个标「高」把握的建议全部正确，错的都在「中」把握里。
-- 应用 9 个改名用了 0.1 秒。点撤销后 13 个文件全部回到原名，内容逐个核对过没有变化。
+| | Hazel | Filewise |
+|---|---|---|
+| Price | $42 | Free, MIT licensed |
+| How it decides | Rules you write and maintain | Reads the content (PDF, Office, text, scans and screenshots) and proposes a name |
+| Before anything changes | Rules run automatically | A table of proposals; only the rows you tick are renamed |
+| Where the work happens | On your Mac | On your Mac, with a local model; no account, no upload |
 
-这次测的是 0.8.1 开发过程中的代码，当时的模型是 Qwen2.5-3B；0.9.0 换了默认模型，这组数字没有重测。样本只有 13 个文件，不能当成准确率。完整记录：https://filewise.gatheon.com/guides/real-test-organize-13-files-mac
+If you already have good Hazel rules, keep them. Filewise is for the folders where no rule fits: Downloads, Desktop, scans from your phone.
 
-## 安装
+## What it does
 
-- 官网下载：https://filewise.gatheon.com
-- Homebrew：`brew install --cask gatheon-apps/tap/filewise`
-- GitHub Releases：本仓库的 Releases 页面
+- Names files from their content. PDFs, Office documents and text files are read directly; scans and screenshots go through the Vision framework that ships with macOS (Chinese and English text recognition). Names follow a "when, who, what type, about what" pattern.
+- Shows a table first. Each row lists what it read, the proposed name and how sure it is. Nothing is renamed until you tick the row.
+- Can undo. Every rename is written to an undo log, and one click restores the original names.
+- Keeps the original name when it cannot read a file. Garbled or weak content does not get an invented name.
+- Never deletes files. It only renames and moves.
+- Watches places where files land, such as Downloads and the Desktop, and prepares proposals in the background so you can confirm them later.
+- Works as an everyday file manager too: tabs, dual panes, search, preview. Once you turn on the content index in Settings, you can also search by words inside files.
 
-要求 Apple 芯片、macOS 14 或更新。官方安装包已经过 Apple 公证，约 3 MB。模型不在安装包里：首次启动时在本机下载约 2.7 GB 的模型文件，下载地址是 ModelScope 和 Hugging Face。如果你的 Mac 开了 Apple 智能，可以直接用系统模型，不用下载。也可以在设置里改用你自己装的 Ollama。
+Website: https://filewise.gatheon.com/en/
 
-## 隐私
+## One real run
 
-- 文件的内容、文件名和路径不会上传。读取、文字识别、起名都在本机完成，没有账号。
-- 官方安装包默认发送匿名使用统计，内容限于功能使用事件、版本、系统、随机设备 ID 和粗略分桶，不含文件名、路径和内容。可以在设置里关闭。
-- 从源码自行构建的版本默认不发送任何统计，统计地址要在构建时显式设置才会生效。设置页里这一段会写明「这个版本没有配置统计地址」。
-- 更新检查和模型下载是普通的网络请求。自行构建的版本默认不带自动更新。
+The numbers below come from a write-up on the website. It used 13 made-up demo files with names like IMG_4821 and 下载 (3), about 2.6 MB in total, on a Mac with an M3 chip and 16 GB of memory.
 
-官方版的隐私政策：https://filewise.gatheon.com/privacy
+- The first run took 21.4 seconds, including the time to load the local model into memory. With the model already loaded, running the same files again took 1.0 second.
+- 9 files received rename proposals: 6 correct, 1 roughly right, 2 wrong. The other 4 kept their original names.
+- All 3 proposals marked as high confidence were correct. The mistakes were all in medium confidence.
+- Applying the 9 renames took 0.1 seconds. After Undo, all 13 files had their original names back, and their contents were checked file by file and had not changed.
 
-## 从源码构建与运行测试
+This ran the code from during the 0.8.1 development cycle, with the Qwen2.5-3B model of that time. 0.9.0 changed the default model and these numbers have not been re-measured. Thirteen files is a small sample and not an accuracy figure. Write-up (Chinese version of the page has the full table): https://filewise.gatheon.com/guides/real-test-organize-13-files-mac
 
-环境：Apple 芯片的 Mac，macOS 14 或更新，Xcode（含命令行工具）。`Package.swift` 声明的最低 Swift 工具链版本是 5.9；本仓库的构建和测试是在 Xcode 27.2（Swift 6.4.2）上验证的。需要 python3（多语言检查脚本用）。第一次构建会从 GitHub 拉取 Sparkle。
+## Install
 
-运行测试：
+- Website: https://filewise.gatheon.com/en/
+- Homebrew: `brew install --cask gatheon-apps/tap/filewise`
+- GitHub Releases: the Releases page of this repository
+
+Requires Apple silicon and macOS 14 or later. The official installer is notarized by Apple and is about 3 MB. It does not contain a model. On first launch the app downloads a model file of about 2.7 GB from ModelScope or Hugging Face. If your Mac has Apple Intelligence turned on, the system model can be used and no download is needed. You can also point it at an Ollama you installed yourself.
+
+## Privacy
+
+- File contents, file names and paths are not uploaded. Reading, text recognition and naming all happen on your Mac. There is no account.
+- The official installer sends anonymous usage statistics by default: feature events, app and system version, a random device ID and coarse buckets. No file names, paths or contents. You can turn it off in Settings.
+- A build from source sends no statistics by default; the address has to be set explicitly at build time. In that case the Settings page says "this build has no analytics address configured".
+- Update checks and model downloads are ordinary network requests. A build from source has no auto-update by default.
+
+Privacy policy of the official build: https://filewise.gatheon.com/en/privacy
+
+## Build from source and run the tests
+
+Requirements: a Mac with Apple silicon, macOS 14 or later, Xcode with command line tools. `Package.swift` declares Swift tools version 5.9 as the minimum; the build and tests in this repository were verified with Xcode 27.2 (Swift 6.4.2). You also need python3 for the localization check script. The first build fetches Sparkle from GitHub.
+
+Run the tests:
 
 ```bash
 cd GuiweiApp
-python3 Localization/loc.py build   # 先生成语言包，部分测试要读它
+python3 Localization/loc.py build   # generate the language tables first; some tests read them
 swift test
 ```
 
-`swift test` 里有一部分测试会用离屏方式渲染界面，一部分需要真实模型。需要真实模型的测试在没设环境变量时会自动跳过（`FILEWISE_REAL_MODEL=<gguf 路径>`、`FW_PERF_REAL=1`）。只想跑逻辑类测试、不渲染界面时，可以这样：
+Some tests render views off-screen and some need a real model. The ones that need a model skip themselves unless the environment variables are set (`FILEWISE_REAL_MODEL=<path to gguf>`, `FW_PERF_REAL=1`). To run only the logic tests without rendering views:
 
 ```bash
 swift test --skip Offscreen --skip Hosting --skip PermissionGuide
 ```
 
-构建 App：
+Build the app:
 
 ```bash
 ./build.sh
 ```
 
-产物是 `dist/Filewise.app`。脚本会做多语言检查、编译、组装、ad-hoc 签名。设置环境变量 `CODESIGN_IDENTITY` 可以换成你自己的签名身份。脚本不会安装到 /Applications，也不做公证，不上传任何东西。
+The output is `dist/Filewise.app`. The script runs the localization check, compiles, assembles the bundle and signs it ad hoc. Set `CODESIGN_IDENTITY` to use your own signing identity. It does not install into /Applications, does not notarize and uploads nothing.
 
-自行构建的版本和官方版有几处不同：
+A build from source differs from the official one in a few ways:
 
-- 不带自动更新。只有同时设置 `FILEWISE_FEED_URL` 和 `FILEWISE_SU_PUBLIC_KEY`，才会写入 Sparkle 的更新源并启动更新器。
-- Bundle ID 默认是 `dev.local.filewise`，官方版是另一个，所以系统会把两者当成不同的 App。第一次运行自己构建的版本时，「完全磁盘访问」等权限需要重新授权；用 ad-hoc 签名时，每次重新构建后也要重新授权。可以用 `FILEWISE_BUNDLE_ID` 改成别的值。
-- 不发送匿名统计。要接自己的接收端，设置 `FILEWISE_TELEMETRY_ENDPOINT` 和 `FILEWISE_OPTIN_ENDPOINT`。
-- 模型不随包，首次启动时下载，和官方的精简版一样。
+- No auto-update. The Sparkle feed is written and the updater started only when both `FILEWISE_FEED_URL` and `FILEWISE_SU_PUBLIC_KEY` are set.
+- The default Bundle ID is `dev.local.filewise`, different from the official one, so macOS treats them as two separate apps. On the first run of your own build, permissions such as Full Disk Access have to be granted again. With ad-hoc signing you have to grant them again after every rebuild. Use `FILEWISE_BUNDLE_ID` to choose another value.
+- No anonymous statistics. To use your own receiver, set `FILEWISE_TELEMETRY_ENDPOINT` and `FILEWISE_OPTIN_ENDPOINT`.
+- The model is not bundled and is downloaded on first launch, like the official slim build.
 
-首次运行时，App 会引导你授予「完全磁盘访问」，它是读取下载、桌面和文稿里文件内容所需要的。
+On first launch the app guides you through granting Full Disk Access, which it needs to read file contents in Downloads, Desktop and Documents.
 
-数据保存在 `~/Library/Application Support/Filewise`，删除 App 和这个目录就是清空。
+Data lives in `~/Library/Application Support/Filewise`. Deleting the app and that folder clears everything.
 
-## 目录结构
+## Layout
 
 ```
-GuiweiApp/                 Swift Package
-  Sources/Guiwei/          App 本体：界面、整理引擎、命名、撤销、模型下载、更新
-  Sources/FilewiseCore/    界面文案查表等共用代码
-  Sources/CLlamaBridge/    调用 llama.cpp 的一层 C 桥
-  Sources/FWCLI/           命令行工具 fw
-  Sources/FilewiseMCP/     只读的 MCP 接口（实验性）
-  Tests/                   单元测试
-  Localization/            中英文界面文案与检查脚本 loc.py
-vendor/                    预编译的 llama.xcframework（macOS 切片，约 10 MB）
-assets/                    应用图标
-licenses/                  llama.cpp 与 Sparkle 的许可原文
-build.sh                   从源码构建 dist/Filewise.app
-install.sh                 读取官方更新清单并安装最新的官方版
+GuiweiApp/                 Swift package
+  Sources/Guiwei/          the app: UI, organizing engine, naming, undo, model download, updates
+  Sources/FilewiseCore/    shared code such as string lookup
+  Sources/CLlamaBridge/    a thin C bridge to llama.cpp
+  Sources/FWCLI/           the fw command line tool
+  Sources/FilewiseMCP/     a read-only MCP interface (experimental)
+  Tests/                   unit tests
+  Localization/            Chinese and English strings and the loc.py check
+vendor/                    prebuilt llama.xcframework (macOS slice, about 10 MB)
+assets/                    app icons
+licenses/                  original license texts of llama.cpp and Sparkle
+build.sh                   builds dist/Filewise.app from source
+install.sh                 reads the official update feed and installs the latest official build
 ```
 
-`Package.swift` 里的 App 目标叫 `Guiwei`，是项目早期的内部名字，产品名一直是 Filewise。
+The app target in `Package.swift` is called `Guiwei`. That was an early internal name; the product has always been Filewise.
 
-## 模型与许可
+## Model and licenses
 
-默认模型是 Qwen3.5-4B（Q4_K_M，约 2.7 GB），许可是 Apache-2.0，来自 Alibaba Cloud 的 Qwen 团队，GGUF 转换版来自 unsloth/Qwen3.5-4B-GGUF。仓库里没有任何模型权重，下载地址和 sha256 写在 `GuiweiApp/Sources/Guiwei/ModelDownloader.swift`。除此之外，Filewise 也支持 Apple 智能和 Ollama。各模型的许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+The default model is Qwen3.5-4B (Q4_K_M, about 2.7 GB), licensed under Apache-2.0, from the Qwen team at Alibaba Cloud. The GGUF conversion comes from unsloth/Qwen3.5-4B-GGUF. The repository contains no model weights; the download URLs and sha256 are in `GuiweiApp/Sources/Guiwei/ModelDownloader.swift`. Filewise also supports Apple Intelligence and Ollama. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the licenses of each model.
 
-## 许可
+## License
 
-源码以 MIT 许可发布，见 [LICENSE](LICENSE)。Filewise 的名称与图标不随 MIT 授权，见 [TRADEMARK.md](TRADEMARK.md)。第三方组件和模型的许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+The source code is released under the MIT License, see [LICENSE](LICENSE). The name and icons of Filewise are not covered by the MIT License, see [TRADEMARK.md](TRADEMARK.md). Licenses of third-party components and models are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-## 同一个开发者的其他 Mac 工具
+## Other Mac tools by the same developer
 
-- [Shotbox](https://github.com/depthsky2016/shotbox)：Mac 菜单栏截图工具，截图后在本机识别图里的字，之后记得图里的一个词就能搜回原图。
-- [Zapthen](https://github.com/depthsky2016/zapthen)：按住右键 0.3 秒叫出面板，搜 App、算算式、翻剪贴板。
+- [Shotbox](https://github.com/depthsky2016/shotbox): a menu bar screenshot tool that recognizes the text in each screenshot on your Mac, so one remembered word finds the original image later.
+- [Zapthen](https://github.com/depthsky2016/zapthen): hold the right mouse button for 0.3 seconds to open a panel that searches apps, does quick math and browses the clipboard.
 
-## 反馈
+## Feedback
 
-在本仓库提 issue，或写信到 filewise@gatheon.com。
+Open an issue in this repository, or write to filewise@gatheon.com.
