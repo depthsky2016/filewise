@@ -143,10 +143,13 @@ install.sh                 读取官方更新清单并安装最新的官方版
 
 源码以 MIT 许可发布，见 [LICENSE](LICENSE)。Filewise 的名称与图标不随 MIT 授权，见 [TRADEMARK.md](TRADEMARK.md)。第三方组件和模型的许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
-## 同一个开发者的其他 Mac 工具
+## 作者和其他工具
 
-- [Shotbox](https://github.com/depthsky2016/shotbox)：Mac 菜单栏截图工具，截图后在本机识别图里的字，之后记得图里的一个词就能搜回原图。
+我白天社畜，晚上和 AI 一起做产品，留给产品的只有晚上两个小时。这一路怎么做的，我都记录在[业余巨头](https://sidegiants.com/?ref=github-filewise)；其他工具和最近在写的东西，在[我的 GitHub 主页](https://github.com/depthsky2016)。
+
+- [Shotbox](https://github.com/depthsky2016/shotbox)：截图后在本机识别图里的字，记得一个词就能搜回原图。
 - [Zapthen](https://github.com/depthsky2016/zapthen)：按住右键 0.3 秒叫出面板，搜 App、算算式、翻剪贴板。
+- [常新](https://github.com/depthsky2016/freshen)：一次查完 Mac 上所有 App 的更新，点一下装好，旧版留 3 天可还原。
 
 ## 反馈
 
