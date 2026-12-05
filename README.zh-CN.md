@@ -145,7 +145,7 @@ install.sh                 读取官方更新清单并安装最新的官方版
 
 ## 作者和其他工具
 
-我白天社畜，晚上和 AI 一起做产品，留给产品的只有晚上两个小时。这一路怎么做的，我都记录在[业余巨头](https://sidegiants.com/?ref=github-filewise)；其他工具和最近在写的东西，在[我的 GitHub 主页](https://github.com/depthsky2016)。
+我白天社畜，晚上和 AI 一起做产品，留给产品的只有晚上两个小时。这一路怎么做的，我都记录在[业余巨头](https://sidegiants.com/?ct=github-filewise)；其他工具和最近在写的东西，在[我的 GitHub 主页](https://github.com/depthsky2016)。
 
 - [Shotbox](https://github.com/depthsky2016/shotbox)：截图后在本机识别图里的字，记得一个词就能搜回原图。
 - [Zapthen](https://github.com/depthsky2016/zapthen)：按住右键 0.3 秒叫出面板，搜 App、算算式、翻剪贴板。
