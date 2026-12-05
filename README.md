@@ -143,10 +143,13 @@ The default model is Qwen3.5-4B (Q4_K_M, about 2.7 GB), licensed under Apache-2.
 
 The source code is released under the MIT License, see [LICENSE](LICENSE). The name and icons of Filewise are not covered by the MIT License, see [TRADEMARK.md](TRADEMARK.md). Licenses of third-party components and models are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-## Other Mac tools by the same developer
+## About the developer
 
-- [Shotbox](https://github.com/depthsky2016/shotbox): a menu bar screenshot tool that recognizes the text in each screenshot on your Mac, so one remembered word finds the original image later.
-- [Zapthen](https://github.com/depthsky2016/zapthen): hold the right mouse button for 0.3 seconds to open a panel that searches apps, does quick math and browses the clipboard.
+I have a day job and build products with AI in the two hours I get each evening. I write down how it all works at [Side Giants](https://sidegiants.com/en/?ref=github-filewise). More tools and recent posts are on [my GitHub profile](https://github.com/depthsky2016).
+
+- [Shotbox](https://github.com/depthsky2016/shotbox): reads the text in every screenshot on-device, so you can find it later by any word.
+- [Zapthen](https://github.com/depthsky2016/zapthen): hold the right mouse button to open a panel that searches apps, does quick math and browses the clipboard.
+- [Freshen](https://github.com/depthsky2016/freshen): checks every app on your Mac for updates at once, installs them in one click and keeps the old version for 3 days.
 
 ## Feedback
 
