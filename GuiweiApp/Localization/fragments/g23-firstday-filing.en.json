@@ -1,0 +1,17 @@
+{
+  "不用了": "No thanks",
+  "全部归位（可撤销）": "File them all (undoable)",
+  "去看看": "Show me",
+  "只整理一个文件夹": "Just one folder",
+  "已归位 %lld 个（可撤销）": "Filed %lld (undoable)",
+  "已归位 %lld 个，第一个在「%@」": "Filed %lld. The first one is in “%@”",
+  "已归入「%@」": "Filed into “%@”",
+  "归位失败：%lld 个文件没能移动": "Filing failed: %lld files couldn’t be moved",
+  "归位（%lld 个）": "File (%lld)",
+  "撤销": "Undo",
+  "整理整个文件夹": "Organize the whole folder",
+  "还可以把 %lld 个文件放到对的位置，比如：%@": "%lld files can also go where they belong, e.g. %@",
+  "还可以把它放到对的位置：%@": "It can also go where it belongs: %@",
+  "这是张截图（没读出明确主题，原名已带时间，保留原名）": "A screenshot (no clear topic found; the name already has the time, so it stays)",
+  "选一个想整理的文件夹（比如「下载」）。不授予完全磁盘访问也行，Filewise 只读你选的这个。": "Pick a folder to organize (e.g. Downloads). No Full Disk Access needed — Filewise only reads the folder you pick."
+}

@@ -631,7 +631,8 @@ final class EnglishRecognitionTests: XCTestCase {
         for name in ["Screenshot 2026-06-18 at 14.32.01.png", "Screen Shot 2026-06-18 at 2.32.01 PM.png", "截屏2026-06-18 14.32.01.png"] {
             let m = await ScenarioDetector.detect(url: fakeURL(name), text: "", src: "image-ocr", model: "")
             XCTAssertEqual(m.kind, .screenshot, "截图文件名没被认出来：\(name)")
-            XCTAssertTrue(m.renameReady)
+            // 12-09：没读出主题的系统截图不再提改名（原名已带日期时刻，改成「日期_截图」只会更差）
+            XCTAssertFalse(m.renameReady, "没读出主题的系统截图不该提改名：\(name)")
         }
     }
 

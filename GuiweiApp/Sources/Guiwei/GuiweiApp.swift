@@ -48,6 +48,7 @@ struct RootView: View {
                 guard OnboardingRenderer.outputDir == nil else { return }   // 截图渲染进程：不预热、不下载、不打点
                 // 上次替换 / 改名被打断留下的暂存原件：窗口出来之后再提示（只在本次启动检查一次）
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { TempLedger.checkLeftoversOnce() }
+                OnboardingFlags.primeFirstWin()   // 首胜遥测：先定这台算不算新装，再有任何改名
                 Telemetry.track(.launch(mode: "cold", channel: Telemetry.installChannel(), lang: Telemetry.langToken(Loc.shared.language)))
                 Telemetry.track(.dailyActive(foldersBucket: 0, filesBucket: 0))
                 // 新模型 / 3B 已就绪而旧的 1.7B / 0.5B 档还在：清一次；新模型已跑通而旧 3B 还在：也清（只删精确文件名，见 LegacyModelCleanup）

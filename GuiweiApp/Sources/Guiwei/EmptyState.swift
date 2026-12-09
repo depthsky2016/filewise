@@ -20,6 +20,16 @@ struct EmptyStateView: View {
     @State private var working = false
     @State private var hover = false
     @State private var generatedWhileBasic = false   // 这批建议生成时大脑还没就绪 → 就绪后提示重新扫描
+    private var forceBasic = false                    // 评审截图用：标题按「大脑没就绪」画
+
+    init(pane: PaneState) { self.pane = pane }
+    /// 评审截图用（OnboardingRenderer）：直接画出一批建议，标题按基础命名画
+    init(pane: PaneState, preview: [DemoItem], basic: Bool) {
+        self.pane = pane
+        _items = State(initialValue: preview)
+        _generatedWhileBasic = State(initialValue: basic)
+        forceBasic = basic
+    }
 
     // AI 冷启动教学只在两种情况下出现：示例目录（「看示例」），或还没赢过一次的新用户。
     // 其余的空文件夹就是普通空文件夹，拖进来的文件真的移入 / 拷入（旧版一律当成 AI 示例，文件根本没进这个文件夹）。
@@ -94,7 +104,7 @@ struct EmptyStateView: View {
 
     private var diff: some View {
         VStack(alignment: .leading, spacing: 12) {
-            NamingTierHeader(ready: s.aiAvailable, staleHint: generatedWhileBasic)
+            NamingTierHeader(ready: forceBasic ? false : s.aiAvailable, staleHint: forceBasic ? false : generatedWhileBasic)
             ForEach($items) { $it in
                 HStack(spacing: 10) {
                     Toggle("", isOn: $it.accept).labelsHidden()
@@ -135,6 +145,7 @@ struct EmptyStateView: View {
     }
     private func apply() {
         let dir = items.first { $0.accept }?.url.deletingLastPathComponent()
+        if items.contains(where: \.accept) { OnboardingFlags.noteFirstWin(demo: SampleGen.isSampleDir(pane.current), ai: !generatedWhileBasic) }
         s.applyDemo(items)
         items = []
         if let d = dir { s.navigate(to: d) }   // 跳到结果，让用户看到改名后的文件
@@ -163,29 +174,34 @@ enum SampleGen {
     }
 
     // 中英各一套等价样例，覆盖同样的四类场景（发票/论文/付款凭证/行程单）；互不翻译，都不进词表。
-    static func fill(_ dir: URL) -> [URL] {
-        if Loc.shared.language == "en" {
+    static func samples(language: String) -> [(name: String, pdf: Bool, body: String)] {
+        if language == "en" {
             return [
-                pdf(dir, "Scan_001.pdf",
-                    "IKEA US LLC\nInvoice\nInvoice No. 24317000000123456\nInvoice Date: 2026-06-18\nItem: BILLY Bookcase\nTotal USD $1,280.00\nTax ID 91-3100000XXXXXXXX1A"),
-                pdf(dir, "download.pdf",
-                    "Attention Is All You Need\nAshish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit\narXiv:1706.03762\nAbstract\nThe dominant sequence transduction models are based on complex recurrent or convolutional neural networks...\nReferences\n[1] ..."),
-                txt(dir, "untitled.txt",
-                    "Payment Confirmation\nTransfer Successful\nPayee: John Carter\nAmount $3,500.00\nPaid at 2026-06-20 14:32"),
-                pdf(dir, "download (3).pdf",
-                    "E-Ticket Itinerary\nUnited Airlines UA1501\nSan Francisco (SFO) — New York (JFK)\nDeparture 2026-07-03 08:25\nSeat 12A"),
+                ("Scan_001.pdf", true,
+                 "IKEA US LLC\nInvoice\nInvoice No. 24317000000123456\nInvoice Date: 2026-06-18\nItem: BILLY Bookcase\nTotal USD $1,280.00\nTax ID 91-3100000XXXXXXXX1A"),
+                ("download.pdf", true,
+                 "Attention Is All You Need\nAshish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit\narXiv:1706.03762\nAbstract\nThe dominant sequence transduction models are based on complex recurrent or convolutional neural networks...\nReferences\n[1] ..."),
+                ("untitled.txt", false,
+                 "Payment Confirmation\nTransfer Successful\nPayee: John Carter\nAmount $3,500.00\nPaid at 2026-06-20 14:32"),
+                ("download (3).pdf", true,
+                 "E-Ticket Itinerary\nUnited Airlines UA1501\nSan Francisco (SFO) — New York (JFK)\nDeparture 2026-07-03 08:25\nSeat 12A"),
             ]
         }
         return [
-            pdf(dir, "扫描件_001.pdf",   // loc:keep
-                "上海宜家家居有限公司\n电子发票\n发票号码 24317000000123456\n开票日期：2026-06-18\n货物或应税劳务名称：BILLY 书柜\n价税合计（小写）¥1280.00\n纳税人识别号 91310000XXXXXXXX1A"),   // loc:keep
-            pdf(dir, "下载 (3).pdf",   // loc:keep
-                "Attention Is All You Need\nAshish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit\narXiv:1706.03762\nAbstract\nThe dominant sequence transduction models are based on complex recurrent or convolutional neural networks...\nReferences\n[1] ..."),   // loc:keep
-            txt(dir, "新建文本文档.txt",   // loc:keep
-                "微信支付\n转账成功\n收款方：王律师\n金额 ¥3500.00\n支付时间 2026-06-20 14:32"),   // loc:keep
-            txt(dir, "未命名.txt",   // loc:keep
-                "电子客票行程单\n中国国航 CA1501\n北京首都 — 上海虹桥\n出发日期 2026-07-03 08:25\n座位 12A"),   // loc:keep
+            ("扫描件_001.pdf", true,   // loc:keep
+             "上海宜家家居有限公司\n电子发票\n发票号码 24317000000123456\n开票日期：2026-06-18\n货物或应税劳务名称：BILLY 书柜\n价税合计（小写）¥1280.00\n纳税人识别号 91310000XXXXXXXX1A"),   // loc:keep
+            ("下载 (3).pdf", true,   // loc:keep
+             "Attention Is All You Need\nAshish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit\narXiv:1706.03762\nAbstract\nThe dominant sequence transduction models are based on complex recurrent or convolutional neural networks...\nReferences\n[1] ..."),   // loc:keep
+            ("新建文本文档.txt", false,   // loc:keep
+             "微信支付\n转账成功\n收款方：王律师\n金额 ¥3500.00\n支付时间 2026-06-20 14:32"),   // loc:keep
+            ("未命名.txt", false,   // loc:keep
+             "电子客票行程单\n中国国航 CA1501\n北京首都 — 上海虹桥\n出发日期 2026-07-03 08:25\n座位 12A"),   // loc:keep
         ]
+    }
+    static func texts(language: String) -> [String] { samples(language: language).map(\.body) }
+
+    static func fill(_ dir: URL) -> [URL] {
+        samples(language: Loc.shared.language).map { s in s.pdf ? pdf(dir, s.name, s.body) : txt(dir, s.name, s.body) }
     }
     @discardableResult static func txt(_ dir: URL, _ name: String, _ body: String) -> URL {
         let u = dir.appendingPathComponent(name)

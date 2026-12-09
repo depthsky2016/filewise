@@ -38,6 +38,28 @@ enum OnboardingFlags {
     /// 第 3 步的「目标已达成」：跑过示例，或已经真的接受过一次改名。
     /// （规格写的是「示例已跑或用户已拖入文件」；「拖入文件」本身不留痕，用「接受过改名」这个更强的信号代替。）
     static var hadFirstWin: Bool { sampleDemoRan || hasAcceptedRename }
+
+    // MARK: 首胜遥测（2026-12-07）
+    static let firstWinEligibleKey = "firstWinEligible"
+    static let firstWinSentKey = "firstWinSent"
+
+    /// 启动时定一次「这台算不算新装」：还没完成引导、没跑过示例、没改过名 → 算；之后不再改。
+    /// 老用户升级上来已经赢过或走完了引导 → 不算，永远不发 first_win。
+    static func primeFirstWin(_ d: UserDefaults = .standard) {
+        guard d.object(forKey: firstWinEligibleKey) == nil else { return }
+        let fresh = !d.bool(forKey: completed) && !d.bool(forKey: acceptedRename) && !d.bool(forKey: sampleRan)
+        d.set(fresh, forKey: firstWinEligibleKey)
+    }
+
+    /// 第一次真的改成了名：新装设备发一次 first_win。返回这次有没有发。
+    @discardableResult
+    static func noteFirstWin(demo: Bool, ai: Bool, _ d: UserDefaults = .standard,
+                             send: (Telemetry.Event) -> Void = { Telemetry.track($0) }) -> Bool {
+        guard d.bool(forKey: firstWinEligibleKey), !d.bool(forKey: firstWinSentKey) else { return false }
+        d.set(true, forKey: firstWinSentKey)
+        send(.firstWin(path: demo ? "demo" : "real", tier: ai ? "ai" : "basic"))
+        return true
+    }
 }
 
 // MARK: - 步骤与注入态
@@ -82,6 +104,7 @@ struct OnboardingState: Equatable {
 /// 纯动作闭包：截图渲染传全 no-op，真机由 OnboardingSheet 接线。
 struct OnboardingActions {
     var openFDASettings: () -> Void = {}
+    var pickFolder: () -> Void = {}
     var advance: () -> Void = {}
     var skip: () -> Void = {}
     var retryBrain: () -> Void = {}
@@ -243,6 +266,9 @@ struct OnboardingSheetBody: View {
                 } else {
                     Button(L("打开系统设置")) { actions.openFDASettings() }
                         .buttonStyle(.borderedProminent).tint(.fwCobalt).controlSize(.large)
+                    // 12-09：不想给完全磁盘访问也有路——只选一个文件夹，照样能读内容起名
+                    Button(L("只整理一个文件夹")) { actions.pickFolder() }
+                        .controlSize(.large)
                 }
                 Button(L("暂时跳过")) { actions.skip() }.buttonStyle(.plain).foregroundStyle(.secondary)
             case .brain:
@@ -250,9 +276,9 @@ struct OnboardingSheetBody: View {
                     .buttonStyle(.borderedProminent).tint(.fwCobalt).controlSize(.large)
                 Button(L("暂时跳过")) { actions.skip() }.buttonStyle(.plain).foregroundStyle(.secondary)
             case .firstWin:
-                Button(state.brain.isReady ? L("用示例文件看看效果") : L("大脑就绪后再看示例")) { actions.runSample() }
+                // 12-07：大脑没下完也能看示例——发票、付款凭证两份走基础命名照样能改出好名字（标题会标「基础」）
+                Button(state.brain.isReady ? L("用示例文件看看效果") : L("先用基础命名看看示例")) { actions.runSample() }
                     .buttonStyle(.borderedProminent).tint(.fwCobalt).controlSize(.large)
-                    .disabled(!state.brain.isReady)
                 Button(L("我自己来")) { actions.finish() }.buttonStyle(.plain).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -308,6 +334,10 @@ struct OnboardingSheet: View {
                     guard step == .permission, !OnboardingFlags.isCompleted else { return }
                     advance()
                 }
+            },
+            pickFolder: {
+                guard s.pickFolderWithoutFDA() else { return }
+                advance()
             },
             advance: { advance() },
             skip: { advance() },
@@ -474,6 +504,7 @@ enum OnboardingRenderer {
         for (name, view) in shots {
             write(view, to: out.appendingPathComponent(name), width: name.hasPrefix("08") ? 620 : 520)
         }
+        write(basicSampleShot(), to: out.appendingPathComponent("09-无模型示例结果.png"), width: 620)  // loc:keep
         CrashMarker.markCleanExit()   // 渲染进程的 exit 是正常退出
         exit(0)
     }
@@ -494,10 +525,46 @@ enum OnboardingRenderer {
              sheet(OnboardingState(step: .brain, hasFDA: true, brain: BrainViewState(phase: .ready)))),
             ("06-step3.png",
              sheet(OnboardingState(step: .firstWin, hasFDA: true, brain: BrainViewState(phase: .ready)))),
+            ("06b-step3-大脑下载中.png",  // loc:keep
+             sheet(OnboardingState(step: .firstWin, hasFDA: true,
+                                   brain: BrainViewState(phase: .downloading, fraction: 0.43, downloadedMB: 900, totalMB: 2_105, etaSeconds: 170, source: "ModelScope")))),
             ("07-基础命名标题.png", AnyView(tierShot)),  // loc:keep
             ("08-首胜横幅.png", AnyView(FirstWinBanner().frame(width: 620))),  // loc:keep
         ]
     }
+
+    /// 12-07：大脑没下完时点「先用基础命名看看示例」看到的结果——四份示例文件逐个走真实的识别（model 传空 = 不用大脑），
+    /// 只留和 demoProposals 同一道筛子能出名字的，画进真的 EmptyStateView。识别在后台线程跑，主线程转 RunLoop 等，最多 60 秒。
+    private static func basicSampleShot() -> AnyView {
+        let dir = SampleGen.makeDir()
+        let urls = SampleGen.fill(dir)
+        let texts = SampleGen.texts(language: Loc.shared.language)
+        let box = DemoBox()
+        Task.detached {
+            var out: [DemoItem] = []
+            for (u, t) in zip(urls, texts) {
+                let src = u.pathExtension.lowercased() == "pdf" ? "pdf-text" : "text"
+                let m = await ScenarioDetector.detect(url: u, text: t, src: src, model: "")
+                guard m.hit, m.renameReady, !m.base.isEmpty else { continue }
+                let nn = NamingTemplate.current.render(base: m.base, date: m.datePrefix, ext: u.pathExtension)
+                if nn != u.lastPathComponent { out.append(DemoItem(url: u, oldName: u.lastPathComponent, newName: nn, recognized: m.recognized)) }
+            }
+            box.items = out
+            box.done = true
+        }
+        // 不能用信号量死等：识别里有回主线程的步骤，主线程被锁住就一直等到超时、结果为空。转主 RunLoop 等（最多 60 秒）。
+        let deadline = Date().addingTimeInterval(60)
+        while !box.done && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        if !box.done { FileHandle.standardError.write("[render] 09 无模型示例：60 秒内没识别完\n".data(using: .utf8)!) }  // loc:keep
+        let state = BrowserState()
+        let pane = PaneState(dir, owner: state)
+        return AnyView(EmptyStateView(pane: pane, preview: box.items, basic: true)
+            .environment(state)
+            .frame(width: 620, height: 460)
+            .background(Color(nsColor: .windowBackgroundColor)))
+    }
+
+    private final class DemoBox: @unchecked Sendable { var items: [DemoItem] = []; var done = false }
 
     /// 未就绪时两处「AI 建议」标题的真实样子：上= EmptyState 的列表标题，下= ActionPane 的建议标题。
     private static var tierShot: some View {

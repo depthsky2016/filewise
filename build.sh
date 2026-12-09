@@ -7,8 +7,8 @@
 # 可用的环境变量：
 #   CODESIGN_IDENTITY        签名身份；不设就用 ad-hoc 签名（codesign --sign -）
 #   FILEWISE_BUNDLE_ID       Bundle ID，默认 dev.local.filewise
-#   FILEWISE_VERSION         版本号，默认 0.9.3
-#   FILEWISE_BUILD           build 号，默认 43
+#   FILEWISE_VERSION         版本号，默认 0.9.4
+#   FILEWISE_BUILD           build 号，默认 44
 #   FILEWISE_FEED_URL 和 FILEWISE_SU_PUBLIC_KEY
 #                            两个都设了才写入 Sparkle 自动更新配置；默认不带自动更新
 #   FILEWISE_TELEMETRY_ENDPOINT / FILEWISE_OPTIN_ENDPOINT
@@ -21,8 +21,8 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT/GuiweiApp"
 
 BUNDLE_ID="${FILEWISE_BUNDLE_ID:-dev.local.filewise}"
-VERSION="${FILEWISE_VERSION:-0.9.3}"
-BUILD="${FILEWISE_BUILD:-43}"
+VERSION="${FILEWISE_VERSION:-0.9.4}"
+BUILD="${FILEWISE_BUILD:-44}"
 APP="$ROOT/dist/Filewise.app"
 
 echo "▶ 1/7 多语言检查与生成"

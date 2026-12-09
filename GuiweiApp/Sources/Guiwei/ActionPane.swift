@@ -87,8 +87,10 @@ struct ActionPane: View {
         let gen = loadGen
         // 选中切走时，若上一个文件的「建议命名」既没被采用也没被显式跳过 → 算隐式跳过。
         // （ActionPane 没有专门的「忽略此建议」按钮，见「跳过」按钮和这里的兜底两条路径。）
+        // 12-09：隐式跳过单独标 |implicit。28 天数据里 76% 的「拒绝」其实是方向键 / 点下一个文件扫过去，
+        // 和用户点「跳过」混在一起，让「建议被拒」看起来比真实严重得多。
         if let offeredURL = offeredRenameURL, offeredURL != item?.url {
-            Telemetry.track(.renameRejected(kind: offeredRenameKind ?? "unknown"))
+            Telemetry.track(.renameRejected(kind: (offeredRenameKind ?? "unknown") + "|implicit"))
         }
         offeredRenameKind = nil; offeredRenameURL = nil; editingSuggested = false; suggestedEditEmptyWarning = false
         apps = []; match = nil; thinking = false; naming = false; proposal = nil; proposedURL = nil
@@ -268,7 +270,7 @@ struct ActionPane: View {
                     Text(p.newName).font(.subheadline).bold().textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     ActionButton(icon: "checkmark.circle.fill", label: L("应用此命名"), tint: .purple, hero: true) {
-                        OnboardingFlags.markAcceptedRename()
+                        OnboardingFlags.markAcceptedRename(); OnboardingFlags.noteFirstWin(demo: false, ai: s.aiAvailable)
                         s.rename(it.url, to: p.newName); proposal = nil
                     }
                 } else {
@@ -346,7 +348,7 @@ struct ActionPane: View {
                             }
                         ActionButton(icon: "wand.and.stars", label: L("应用此命名"), tint: tint, hero: true) {
                             Telemetry.track(.renameAccepted(kind: m.kind.rawValue))
-                            OnboardingFlags.markAcceptedRename()
+                            OnboardingFlags.markAcceptedRename(); OnboardingFlags.noteFirstWin(demo: false, ai: s.aiAvailable)
                             s.rename(it.url, to: composed)
                             offeredRenameKind = nil; offeredRenameURL = nil
                         }
@@ -360,13 +362,18 @@ struct ActionPane: View {
                                 offeredRenameKind = nil; offeredRenameURL = nil
                             }.font(.caption2).foregroundStyle(.secondary)
                             Spacer()
+                            // 一张张点太慢：一键把整个文件夹读一遍，结果在列表里勾好，顶部「应用」一次改完
+                            if !s.inSearchResults {
+                                Button(L("整理整个文件夹")) { Task { await s.organize() } }
+                                    .font(.caption2).disabled(s.scanning)
+                            }
                         }
                     }
                 }
                 if m.filingReady, let folder = m.folderHint {
                     let final = m.renameReady ? composedScenarioName(it, m) : nil
                     ActionButton(icon: "folder.badge.gearshape", label: m.renameReady ? L("改名并归入「%@」", folder) : L("归入「%@」", folder), tint: tint, hero: true) {
-                        s.fileScenario(it.url, folder: folder, finalName: final)
+                        s.fileScenario(it.url, folder: folder, finalName: final, kind: m.kind.rawValue)
                     }
                 }
             }
@@ -397,7 +404,7 @@ struct ActionPane: View {
         suggestedEditEmptyWarning = false
         editingSuggested = false
         offeredRenameKind = nil; offeredRenameURL = nil
-        OnboardingFlags.markAcceptedRename()
+        OnboardingFlags.markAcceptedRename(); OnboardingFlags.noteFirstWin(demo: false, ai: s.aiAvailable)
         if trimmed == original {
             Telemetry.track(.renameAccepted(kind: kind))
         } else {

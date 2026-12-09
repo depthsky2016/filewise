@@ -380,6 +380,18 @@ enum ScenarioDetector {
         "photos", "img", "dsc", "dscn", "pxl", "temp", "tmp", "copy", "attachment", "output",
         "新建文本文档", "新建文档", "新建文件", "未命名", "未命名文档", "无标题", "扫描件", "扫描文档", "文档", "图片", "照片", "下载", "微信图片",   // loc:keep（默认文件名样本，用于匹配，不翻译）
     ]
+    /// 首行能不能当标题（12-09）：页眉页码、网址、纯数字 / 日期、表格分隔线之类不算。
+    /// 这类行此前直接当标题、跳过模型、还拿中把握，是「文档」建议被拒最多的一类来源。
+    static func looksLikeTitle(_ line: String) -> Bool {
+        let l = line.trimmingCharacters(in: .whitespaces)
+        let lower = l.lowercased()
+        if lower.contains("://") || lower.hasPrefix("www.") || lower.contains("@") { return false }
+        if Rx.has("^(?i)(page|p\\.)\\s*\\d+", l) || Rx.has("^第\\s*\\d+\\s*页", l) || Rx.has("^\\d+\\s*/\\s*\\d+$", l) { return false }   // loc:keep
+        let letters = l.unicodeScalars.filter { CharacterSet.letters.contains($0) }.count
+        let visible = l.unicodeScalars.filter { !CharacterSet.whitespaces.contains($0) }.count
+        return letters >= 2 && Double(letters) / Double(max(visible, 1)) >= 0.34
+    }
+
     static func isGenericName(_ filename: String) -> Bool {
         var s = (filename as NSString).deletingPathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
         s = s.replacingOccurrences(of: "\\s*\\(\\d{1,3}\\)$", with: "", options: .regularExpression)          // download (3)
@@ -780,8 +792,10 @@ enum ScenarioDetector {
             m.conf = finalConfidence(quality: quality, signalStrength: m.signalStrength, groundedSlot: m.groundedSlot)
             m.base = topic.isEmpty ? L("截图") : L("截图_%@", slug(topic))
             m.datePrefix = fdate
-            m.recognized = topic.isEmpty ? L("这是张截图（没读出明确主题，先把时间戳名换成可读名）") : L("截到一段：%@", topic)
-            m.renameReady = true; m.filingReady = false     // 截图归位天然低置信，只改名 + 可选按月桶
+            m.recognized = topic.isEmpty ? (nameShot ? L("这是张截图（没读出明确主题，原名已带时间，保留原名）") : L("这是张截图（没读出明确主题，先把时间戳名换成可读名）")) : L("截到一段：%@", topic)
+            // 12-09：系统截图名（Screenshot 2026-06-18 at 14.32.01）本身就带日期和时刻，没读出主题时
+            // 改成「2026-06-18_截图」只会丢掉时刻、同一天还撞名——28 天里截图建议 17 台设备全被拒。没主题就不提改名。
+            m.renameReady = !(topic.isEmpty && nameShot); m.filingReady = false     // 截图归位天然低置信，只改名 + 可选按月桶
             m.bucketKeywords = ["截图", "截屏", "screenshot"]; m.folderHint = L("截图/%@", monthOf(fdate))   // loc:keep（bucketKeywords 保持中英并集，用于复用用户既有目录）
             gate(&m)
             return m
@@ -793,7 +807,7 @@ enum ScenarioDetector {
         // 「读不出确定标题的文档」诚实保留原名，不再 fallback 到「文档」泛名。
         if hasContent, t.count >= 40, src != "image-ocr" {
             let firstLine = t.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-                .first(where: { $0.count >= 4 && $0.count <= 34 && !$0.hasSuffix("。") && !$0.hasSuffix(".") && !$0.hasSuffix("，") }) ?? ""
+                .first(where: { $0.count >= 4 && $0.count <= 34 && !$0.hasSuffix("。") && !$0.hasSuffix(".") && !$0.hasSuffix("，") && Self.looksLikeTitle($0) }) ?? ""
 
             if !firstLine.isEmpty {
                 // 首行确定性标题：signalStrength=1，不调模型

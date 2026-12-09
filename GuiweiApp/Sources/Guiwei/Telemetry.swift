@@ -126,6 +126,9 @@ enum Telemetry {
         // 家族导流卡（2026-11-29）：宿主即 product=filewise；target 为登记表 key，slot 为 top/bottom，primary 主卡 / 展开后的其余。
         case familyImpression(target: String, slot: String, primary: Bool)
         case familyClick(target: String, slot: String, primary: Bool)
+        // 首胜（2026-12-07）：新装设备第一次真的改成了名，每台只一次。path：demo（看示例后点了应用）/ real（自己的文件）；
+        // tier：ai（本地大脑已就绪）/ basic（大脑没就绪，走文件名与内容规则的基础命名）。升级上来、早就改过名的老设备不发。
+        case firstWin(path: String, tier: String)
 
         var type: String {
             switch self {
@@ -151,6 +154,7 @@ enum Telemetry {
             case .emptyStateShown: return "empty_state_shown"
             case .familyImpression: return "family_impression"
             case .familyClick: return "family_click"
+            case .firstWin: return "first_win"
             }
         }
 
@@ -187,6 +191,8 @@ enum Telemetry {
             case .emptyStateShown(let scr): return (scr, 0, 0)
             case .familyImpression(let t, let s, let p), .familyClick(let t, let s, let p):
                 return (Self.familyExtra(target: t, slot: s, primary: p), 0, 0)
+            case .firstWin(let path, let tier):
+                return ("\(path == "demo" ? "demo" : "real")|\(tier == "ai" ? "ai" : "basic")", 0, 0)
             }
         }
     }

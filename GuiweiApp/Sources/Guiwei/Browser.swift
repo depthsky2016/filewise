@@ -849,7 +849,7 @@ extension BrowserState {
         return nil
     }
     // 按场景归档：用业务日期拼好的完整名直接落到子文件夹，可撤销
-    func fileScenario(_ url: URL, folder folderName: String, finalName: String?) {
+    func fileScenario(_ url: URL, folder folderName: String, finalName: String?, kind: String = "unknown") {
         var dest = current
         for comp in folderName.split(separator: "/") where !comp.isEmpty { dest = dest.appendingPathComponent(String(comp)) }
         let destDir = dest
@@ -862,19 +862,123 @@ extension BrowserState {
                 let to = destDir.appendingPathComponent(FileOps.collisionFreeName(destDir, target, &taken))
                 let from = url
                 try FileManager.default.moveItem(at: from, to: to)   // 失败即抛，不再假成功
-                Telemetry.track(.fileFiled(kind: "unknown", success: true))
+                Telemetry.track(.fileFiled(kind: kind, success: true))
                 moveFlow.finish(ok: true)
                 await MainActor.run {
                     self.softRefresh()
                     let saved = self.pushUndo(L("归档"), pairs: [(from: from, to: to)])
                     self.reportUndoSave(saved, success: L("已归入 %@", folderName))
+                    self.filingResult = FilingResult(count: 1, folderLabel: folderName, folderURL: destDir, fileURL: to)
                 }
             } catch {
-                Telemetry.track(.fileFiled(kind: "unknown", success: false))
+                Telemetry.track(.fileFiled(kind: kind, success: false))
                 moveFlow.finish(ok: false, reason: Telemetry.classifyFileMoveError(error))
                 await MainActor.run { self.status = L("归档失败：%@", error.localizedDescription) }
             }
         }
+    }
+
+    // MARK: 改名后顺手归位（2026-12-09 首日路径）
+    // 改名只是「好名字」，用户要亲眼看到的是「文件去了对的地方」。归宿只取场景识别高把握给出的（filingReady），
+    // 和右栏单张卡「改名并归入」同一判据；不自动移动——改名完成后在主区顶部给一条「全部归位（可撤销）」，用户点了才动。
+
+    /// 改名前取一次：哪些文件有高把握归宿（场景结果按 URL 缓存，改名后 URL 就变了，所以必须先取）。
+    func filingPlan(_ urls: [URL]) -> [URL: (folder: String, kind: String)] {
+        var plan: [URL: (folder: String, kind: String)] = [:]
+        for u in urls {
+            guard let m = cachedScenario(for: u), m.hit, m.filingReady, let f = m.folderHint, !f.isEmpty else { continue }
+            plan[u] = (f, m.kind.rawValue)
+        }
+        return plan
+    }
+
+    /// 改名完成后：把真的改成功的、有归宿的文件挂成归位候选（没有就什么也不出）。
+    func offerFiling(_ plan: [URL: (folder: String, kind: String)], _ outcome: FileTaskOutcome) {
+        guard !plan.isEmpty else { return }
+        var offer: [FilingCandidate] = []
+        for (src, dst) in zip(outcome.completedSources, outcome.completed) {
+            if let p = plan[src] { offer.append(FilingCandidate(url: dst, folder: p.folder, kind: p.kind)) }
+        }
+        guard !offer.isEmpty else { return }
+        filingResult = nil
+        filingOffer = offer
+        for c in offer { Telemetry.track(.renameOffered(kind: "filing_\(c.kind)")) }
+    }
+
+    func dismissFilingOffer() {
+        for c in filingOffer { Telemetry.track(.renameRejected(kind: "filing_\(c.kind)")) }
+        filingOffer = []
+    }
+
+    /// 「全部归位」：逐个移到各自目录下的归宿子文件夹（缺则建），一条撤销记录，完成后出结果条。
+    func fileAllOffered() {
+        let offer = filingOffer
+        guard !offer.isEmpty else { return }
+        filingOffer = []
+        Task.detached {
+            var pairs: [(from: URL, to: URL)] = []
+            var firstDir: URL?; var firstLabel = ""
+            var failed = 0
+            var takenByDir: [URL: Set<String>] = [:]
+            for c in offer {
+                let moveFlow = Telemetry.flow(.fileMove)
+                var destDir = c.url.deletingLastPathComponent()
+                for comp in c.folder.split(separator: "/") where !comp.isEmpty { destDir = destDir.appendingPathComponent(String(comp)) }
+                do {
+                    try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+                    var taken = takenByDir[destDir] ?? []
+                    let to = destDir.appendingPathComponent(FileOps.collisionFreeName(destDir, c.url.lastPathComponent, &taken))
+                    takenByDir[destDir] = taken
+                    try FileManager.default.moveItem(at: c.url, to: to)
+                    pairs.append((from: c.url, to: to))
+                    if firstDir == nil { firstDir = destDir; firstLabel = c.folder }
+                    Telemetry.track(.fileFiled(kind: c.kind, success: true))
+                    moveFlow.finish(ok: true)
+                } catch {
+                    failed += 1
+                    Telemetry.track(.fileFiled(kind: c.kind, success: false))
+                    moveFlow.finish(ok: false, reason: Telemetry.classifyFileMoveError(error))
+                }
+            }
+            let done = pairs
+            let dir = firstDir, label = firstLabel, failures = failed
+            await MainActor.run {
+                self.softRefresh()
+                guard let dir, let first = done.first else {
+                    self.status = L("归位失败：%lld 个文件没能移动", Int64(failures)); return
+                }
+                let saved = self.pushUndo(L("归位（%lld 个）", Int64(done.count)), kind: .move, pairs: done)
+                var msg = L("已归位 %lld 个（可撤销）", Int64(done.count))
+                if failures > 0 { msg += L("，失败 %lld 项", Int64(failures)) }
+                self.reportUndoSave(saved, success: msg)
+                self.filingResult = FilingResult(count: done.count, folderLabel: label, folderURL: dir, fileURL: first.to)
+            }
+        }
+    }
+
+    /// 「去看看」：进到归宿文件夹并选中刚放进去的文件
+    func revealFilingResult() {
+        guard let r = filingResult else { return }
+        filingResult = nil
+        activePane.navigate(to: r.folderURL, selecting: [r.fileURL])
+    }
+
+    /// 不授予「完全磁盘访问」也能用：用户在打开面板里亲手选的文件夹，macOS 允许读写（含 Downloads / Desktop / Documents）。
+    /// 选完直接进去，并在右栏留下「整理这个文件夹」的入口。返回是否选了。
+    @discardableResult
+    func pickFolderWithoutFDA() -> Bool {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = L("整理这个文件夹")
+        panel.message = L("选一个想整理的文件夹（比如「下载」）。不授予完全磁盘访问也行，Filewise 只读你选的这个。")
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        Telemetry.permission(.fda, .limited)   // fda.limited = 没给完全磁盘访问、改走「只选一个文件夹」
+        fdaBannerDismissed = true
+        navigate(to: url)
+        return true
     }
 
     // MARK: AI 冷启动演示（拖文件进空文件夹 → 读内容 → before→after → 一键应用，可撤销）
@@ -898,12 +1002,15 @@ extension BrowserState {
         // 逐个 moveItem 放后台（旧版在主线程串行改名，网络卷上会冻结界面）；撤销记录与文案照旧
         let jobs = items.filter(\.accept).map { (url: $0.url, newName: $0.newName) }
         guard !jobs.isEmpty else { return }
+        let plan = filingPlan(jobs.map(\.url))
+        Telemetry.track(.renameAccepted(kind: "demo"))   // 示例 / 拖入文件的一键应用（此前不打点，漏斗里看不见）
         FileTaskCenter.shared.run(title: L("正在重命名"), work: { control in
             FileOps.batchRename(jobs, control: control)
         }) { outcome in
             guard !outcome.actions.isEmpty || !outcome.failures.isEmpty else { self.softRefresh(); return }
             self.finishFileTask(outcome, undoName: L("改名（%lld 个）", jobs.count), preferred: .rename, verb: L("改名"), select: false,
                                 success: { L("已重命名 %lld 个（可撤销）", Int64($0)) })
+            self.offerFiling(plan, outcome)
         }
     }
 
@@ -919,6 +1026,12 @@ extension BrowserState {
             return (url: item.url, newName: sug)
         }
         applying = true
+        let plan = filingPlan(jobs.map(\.url))
+        if !jobs.isEmpty {
+            // 整理本夹的「应用 · n」此前不打点：漏斗只看得到右栏单张卡的采用，批量这条主路径是盲区
+            Telemetry.track(.renameAccepted(kind: "batch"))
+            OnboardingFlags.markAcceptedRename(); OnboardingFlags.noteFirstWin(demo: false, ai: aiAvailable)
+        }
         FileTaskCenter.shared.run(title: L("正在重命名"), work: { control in
             FileOps.batchRename(jobs, control: control)
         }) { outcome in
@@ -926,6 +1039,7 @@ extension BrowserState {
             guard !outcome.actions.isEmpty || !outcome.failures.isEmpty else { self.softRefresh(); return }
             self.finishFileTask(outcome, undoName: L("改名（%lld 个）", jobs.count), preferred: .rename, verb: L("改名"), select: false,
                                 success: { L("已改名 %lld 个（可撤销）", Int64($0)) })
+            self.offerFiling(plan, outcome)
         }
     }
 

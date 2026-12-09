@@ -29,6 +29,7 @@ struct ContentView: View {
                 // 搜索范围 + 条件只在搜索进行中出现（PaneSearchBar 自带分隔线）
                 PaneSearchBar()
                 AIBar()   // 只在整理中 / 有整理结果时出现（含自己的分隔线）；平时文件列表直接顶到工具条下面
+                FilingBar()   // 改名后「全部归位」/ 归位结果（12-09 首日路径），平时不占位
                 panesArea
                 Divider()
                 StatusBar()
@@ -170,6 +171,8 @@ struct ContentView: View {
                 Text(L("没有这个权限，Filewise 读不到 Downloads / Desktop 里的文件内容。在「完全磁盘访问」列表里勾选 Filewise（不是「文件和文件夹」）。")).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
+            // 不想给完全磁盘访问的人也有路：只选一个文件夹（12-09）
+            Button(L("只整理一个文件夹")) { s.pickFolderWithoutFDA() }
             Button(L("打开设置")) {
                 // PermissionGuide 引导窗；授权到手：横幅随 hasFDA 自己消失（requestFDA 内部已重检），并重扫当前目录
                 s.requestFDA(reason: L("读取文件内容来起名")) { s.refresh() }
@@ -448,6 +451,50 @@ struct AIBar: View {
                 .background(Color.fwCobalt.opacity(0.06))
                 Divider()
             }
+        }
+    }
+}
+
+// 归位条：改名完成后，若有高把握归宿的文件 → 「全部归位（可撤销）」；归位完成 → 结果 + 去看看 / 撤销。
+struct FilingBar: View {
+    @Environment(BrowserState.self) private var s
+    var body: some View {
+        if !s.filingOffer.isEmpty {
+            bar(tint: .fwCobalt) {
+                Image(systemName: "folder.badge.gearshape").foregroundStyle(Color.fwCobalt)
+                Text(offerText).font(.callout).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Button(L("不用了")) { s.dismissFilingOffer() }
+                Button { s.fileAllOffered() } label: { Label(L("全部归位（可撤销）"), systemImage: "checkmark.circle") }
+                    .buttonStyle(.borderedProminent).tint(.fwCobalt)
+            }
+        } else if let r = s.filingResult {
+            bar(tint: .green) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Text(r.count == 1 ? L("已归入「%@」", r.folderLabel) : L("已归位 %lld 个，第一个在「%@」", Int64(r.count), r.folderLabel))
+                    .font(.callout).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Button(L("撤销")) { s.filingResult = nil; s.performUndo() }
+                Button { s.revealFilingResult() } label: { Label(L("去看看"), systemImage: "arrow.right.circle") }
+                    .buttonStyle(.borderedProminent).tint(.green)
+                Button { s.filingResult = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var offerText: String {
+        let first = s.filingOffer[0]
+        let dest = "\(first.folder)/\(first.url.lastPathComponent)"
+        if s.filingOffer.count == 1 { return L("还可以把它放到对的位置：%@", dest) }
+        return L("还可以把 %lld 个文件放到对的位置，比如：%@", Int64(s.filingOffer.count), dest)
+    }
+
+    private func bar<C: View>(tint: Color, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) { content() }
+                .padding(.horizontal).padding(.vertical, 7)
+                .background(tint.opacity(0.08))
+            Divider()
         }
     }
 }

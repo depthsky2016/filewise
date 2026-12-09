@@ -16,6 +16,23 @@ struct Proposal: Sendable {
     var defaultAccept: Bool { changed && confidence != "low" }
 }
 
+/// 改名之后「顺手归位」的一条候选（2026-12-09 首日路径）：场景识别高把握给出了归宿的文件。
+/// url 是改名后的当前位置；folder 是相对文件所在目录的归宿（可嵌套，如「财务/2026-06」）。
+struct FilingCandidate: Identifiable, Sendable {
+    let id = UUID()
+    let url: URL
+    let folder: String
+    let kind: String   // ScenarioKind.rawValue，遥测用
+}
+
+/// 归位完成后的结果条：让用户亲眼看到文件去了哪，一键去看 / 撤销。
+struct FilingResult: Equatable {
+    let count: Int
+    let folderLabel: String   // 第一个归宿的相对路径，界面展示用
+    let folderURL: URL        // 第一个归宿的绝对路径，「去看看」导航用
+    let fileURL: URL          // 第一个被归位文件的新位置，「去看看」后选中它
+}
+
 /// 整理结果的四个数（状态栏、工具条「应用 · n」都取这一份，保证文案与勾选一致）。
 struct OrganizeCounts: Equatable {
     var suggested = 0   // 有建议名的
@@ -587,6 +604,9 @@ final class BrowserState {
     var status: String = ""
     var hasFDA = true
     var fdaBannerDismissed = false   // 只在本次运行内生效（规格 2.4），不落盘
+    // 改名后可顺手归位的文件（非空时主区顶部出「全部归位」条），以及最近一次归位的结果条
+    var filingOffer: [FilingCandidate] = []
+    var filingResult: FilingResult?
     // 「看示例」请求：startSampleDemo() 导航到这个空目录后，该目录的 EmptyStateView 负责跑示例流程
     var sampleDemoDir: URL?
     // AI：model 直接走 UserDefaults「preferredModel」计算属性，与 WatchAgent / 设置页高级区同一事实源，永不 stale
