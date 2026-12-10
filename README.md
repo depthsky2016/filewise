@@ -145,7 +145,7 @@ The source code is released under the MIT License, see [LICENSE](LICENSE). The n
 
 ## About the developer
 
-I have a day job and build products with AI in the two hours I get each evening. I write down how it all works at [Side Giants](https://sidegiants.com/en/?ct=github-filewise). More tools and recent posts are on [my GitHub profile](https://github.com/depthsky2016).
+I have a day job and build products with AI in the two hours I get each evening. I write down how it all works at [Side Giants](https://sidegiants.com/en/?ct=github-filewise) and post shorter notes [on X](https://x.com/sidegiants). More tools and recent posts are on [my GitHub profile](https://github.com/depthsky2016).
 
 - [Shotbox](https://github.com/depthsky2016/shotbox): reads the text in every screenshot on-device, so you can find it later by any word.
 - [Zapthen](https://github.com/depthsky2016/zapthen): hold the right mouse button to open a panel that searches apps, does quick math and browses the clipboard.
