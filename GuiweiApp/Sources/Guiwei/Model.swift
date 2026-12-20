@@ -607,6 +607,8 @@ final class BrowserState {
     // 改名后可顺手归位的文件（非空时主区顶部出「全部归位」条），以及最近一次归位的结果条
     var filingOffer: [FilingCandidate] = []
     var filingResult: FilingResult?
+    /// 用户在建议卡点了「保留原名」的文件：本次运行内不再给它命名建议（不落盘，重开 App 恢复）
+    var keptOriginalNames: Set<URL> = []
     // 「看示例」请求：startSampleDemo() 导航到这个空目录后，该目录的 EmptyStateView 负责跑示例流程
     var sampleDemoDir: URL?
     // AI：model 直接走 UserDefaults「preferredModel」计算属性，与 WatchAgent / 设置页高级区同一事实源，永不 stale

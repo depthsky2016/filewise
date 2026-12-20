@@ -40,6 +40,20 @@ struct ActionButton: View {
     }
 }
 
+/// 建议卡里对当前文件的两个次要选择。文字不许截断：一行只放两个，各占一半。
+struct SuggestionChoiceRow: View {
+    let edit: () -> Void
+    let keep: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: edit) { Text(L("修改后再用")).lineLimit(1).frame(maxWidth: .infinity) }
+            Button(action: keep) { Text(L("保留原名")).lineLimit(1).frame(maxWidth: .infinity) }
+        }
+        .font(.caption)
+    }
+}
+
 struct ActionPane: View {
     @Environment(BrowserState.self) private var s
     private let cols = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
@@ -53,7 +67,7 @@ struct ActionPane: View {
     @State private var proposedURL: URL?
     @State private var loadGen = 0
     @State private var dl = ModelDownload.shared
-    // 场景卡「建议命名」的待定状态：只要 renameOffered 打过点、还没被「采用」或「跳过」处理掉，
+    // 场景卡「建议命名」的待定状态：只要 renameOffered 打过点、还没被「采用」或「保留原名」处理掉，
     // 就记着 kind/url；一旦选中切到别的文件（load() 里检测）仍未处理，算隐式跳过。
     @State private var offeredRenameKind: String?
     @State private var offeredRenameURL: URL?
@@ -86,7 +100,7 @@ struct ActionPane: View {
         loadGen += 1
         let gen = loadGen
         // 选中切走时，若上一个文件的「建议命名」既没被采用也没被显式跳过 → 算隐式跳过。
-        // （ActionPane 没有专门的「忽略此建议」按钮，见「跳过」按钮和这里的兜底两条路径。）
+        // （ActionPane 没有专门的「忽略此建议」按钮，见「保留原名」按钮和这里的兜底两条路径。）
         // 12-09：隐式跳过单独标 |implicit。28 天数据里 76% 的「拒绝」其实是方向键 / 点下一个文件扫过去，
         // 和用户点「跳过」混在一起，让「建议被拒」看起来比真实严重得多。
         if let offeredURL = offeredRenameURL, offeredURL != item?.url {
@@ -297,6 +311,7 @@ struct ActionPane: View {
             .background(Color.purple.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 11))
         } else if let m = match, m.hit {
             let tint: Color = m.sensitive ? .pink : .purple
+            let keptName = s.keptOriginalNames.contains(it.url)
             VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "doc.text.magnifyingglass").foregroundStyle(tint).font(.caption2)
@@ -331,18 +346,24 @@ struct ActionPane: View {
                             HStack(spacing: 10) {
                                 Button(L("取消")) {
                                     editingSuggested = false
-                                    suggestedEditEmptyWarning = false
-                                    Telemetry.track(.renameRejected(kind: m.kind.rawValue))
-                                    offeredRenameKind = nil; offeredRenameURL = nil
+                                    suggestedEditEmptyWarning = false   // 只是退回建议卡，不算拒绝
                                 }.controlSize(.small)
                                 Spacer()
                                 Button(L("应用")) { applySuggestion(it, original: composed, kind: m.kind.rawValue) }
                                     .controlSize(.small).buttonStyle(.borderedProminent)
                             }
                         }
+                    } else if keptName {
+                        HStack(spacing: 6) {
+                            Label(L("已保留原名"), systemImage: "checkmark.circle").font(.caption).foregroundStyle(.secondary)
+                            Spacer(minLength: 4)
+                            Button(L("恢复建议")) { s.keptOriginalNames.remove(it.url) }
+                                .buttonStyle(.plain).font(.caption).foregroundStyle(tint)
+                        }
                     } else {
                         Text(L("建议命名：%@", composed)).font(.caption).lineLimit(2).textSelection(.enabled)
                             .onAppear {
+                                guard offeredRenameURL != it.url else { return }   // 从编辑态退回来，不重复算一次「给出建议」
                                 Telemetry.track(.renameOffered(kind: m.kind.rawValue))
                                 offeredRenameKind = m.kind.rawValue; offeredRenameURL = it.url
                             }
@@ -352,29 +373,33 @@ struct ActionPane: View {
                             s.rename(it.url, to: composed)
                             offeredRenameKind = nil; offeredRenameURL = nil
                         }
-                        HStack(spacing: 14) {
-                            Button(L("修改后再用")) {
-                                suggestedEdit = composed; editingSuggested = true; suggestedEditEmptyWarning = false
-                            }
-                                .font(.caption2).foregroundStyle(.secondary)
-                            Button(L("跳过")) {
-                                Telemetry.track(.renameRejected(kind: m.kind.rawValue))
-                                offeredRenameKind = nil; offeredRenameURL = nil
-                            }.font(.caption2).foregroundStyle(.secondary)
-                            Spacer()
-                            // 一张张点太慢：一键把整个文件夹读一遍，结果在列表里勾好，顶部「应用」一次改完
-                            if !s.inSearchResults {
-                                Button(L("整理整个文件夹")) { Task { await s.organize() } }
-                                    .font(.caption2).disabled(s.scanning)
-                            }
-                        }
+                        // 一行只放两个、各占一半：右栏最窄 270 时中英文都要放得下（SuggestionCardTests 守着）
+                        SuggestionChoiceRow(edit: {
+                            suggestedEdit = composed; editingSuggested = true; suggestedEditEmptyWarning = false
+                        }, keep: {
+                            Telemetry.track(.renameRejected(kind: m.kind.rawValue))
+                            offeredRenameKind = nil; offeredRenameURL = nil
+                            s.keptOriginalNames.insert(it.url)
+                        })
                     }
                 }
                 if m.filingReady, let folder = m.folderHint {
-                    let final = m.renameReady ? composedScenarioName(it, m) : nil
-                    ActionButton(icon: "folder.badge.gearshape", label: m.renameReady ? L("改名并归入「%@」", folder) : L("归入「%@」", folder), tint: tint, hero: true) {
+                    let renames = m.renameReady && !keptName   // 选了保留原名 → 只移动、不改名
+                    let final = renames ? composedScenarioName(it, m) : nil
+                    ActionButton(icon: "folder.badge.gearshape", label: renames ? L("改名并归入「%@」", folder) : L("归入「%@」", folder), tint: tint, hero: true) {
                         s.fileScenario(it.url, folder: folder, finalName: final, kind: m.kind.rawValue)
                     }
+                }
+                // 一张张点太慢：一键把整个文件夹读一遍，结果在列表里勾好，顶部「应用」一次改完。
+                // 管的是整个文件夹，和当前文件的取舍分开，单独一行放在卡片最底部
+                if m.renameReady, !s.inSearchResults {
+                    Divider()
+                    Button { Task { await s.organize() } } label: {
+                        Label(L("整理整个文件夹"), systemImage: "folder")
+                            .font(.caption).foregroundStyle(tint)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).disabled(s.scanning)
                 }
             }
             .padding(12)
