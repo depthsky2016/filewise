@@ -341,12 +341,14 @@ extension BrowserState {
         // 文件夹（含指向文件夹的符号链接 / 替身）进入目标；包（.app、.pages…）和文件一样交给系统打开 / 启动
         if item.isDir { navigate(to: item.navigationURL) } else { NSWorkspace.shared.open(item.url) }
     }
-    /// ⌘↓ / ⌘O：单个文件夹 = 进入；其余全部打开。多选里的文件夹不再被悄悄忽略——
-    /// 有文件夹时交给系统（访达里各开一个窗口），与访达多选 ⌘O 的行为一致。
+    /// ⌘↓ / ⌘O：单个文件夹 = 进入；其余全部打开。
     func openSelection() {
         let sel = selectedItems   // 结果模式下选中的是搜索结果，不在本文件夹的 items 里
         if sel.count == 1 { open(sel[0]); return }
-        for it in sel { NSWorkspace.shared.open(it.isDir ? it.navigationURL : it.url) }
+        // 多选里的文件夹各开一个标签（以前交给访达开窗口，人被带出 Filewise）；文件照常交给系统
+        for it in sel {
+            if it.isDir { _ = newTab(it.navigationURL, activate: false) } else { NSWorkspace.shared.open(it.url) }
+        }
     }
 
     func moveSelection(_ delta: Int) {
@@ -1046,8 +1048,11 @@ extension BrowserState {
     // 批量规则改名 → 写入 suggestion，复用 AI 预览/应用
     func applyBatchRule(find: String, replace: String, prefix: String, addSeq: Bool) {
         var seq = 1
+        // 选了两个以上就只改选中的；没选或只选一个（多半是顺手点到的）才是整个文件夹
+        let scope: Set<URL>? = activePane.selection.count > 1 ? activePane.selection : nil
         activePane.items = activePane.items.map { it in
             if it.isDir || it.isPackage { return it }   // 包是整体，名字不拆
+            if let scope, !scope.contains(it.url) { return it }
             var base = (it.name as NSString).deletingPathExtension
             let ext = (it.name as NSString).pathExtension
             if !find.isEmpty { base = base.replacingOccurrences(of: find, with: replace) }

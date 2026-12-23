@@ -142,12 +142,16 @@ struct Thumb: View {
             }
         }
         .frame(width: size, height: size)
-        .task(id: url) {
+        .opacity(s.cutSet.contains(url) ? 0.4 : 1)   // 已剪切、等待粘贴的项变淡
+        .task(id: ThumbRequest(url: url, size: size)) {
             guard thumbnail, THUMB_EXT.contains(url.pathExtension.lowercased()) else { return }
             img = await s.thumbs.thumbnail(url, size: size, scale: 2)
         }
     }
 }
+
+/// 缩略图任务的身份：换文件或换尺寸（拖图标大小滑块）都要重新取，否则放大后是小图拉伸、发糊。
+struct ThumbRequest: Hashable { let url: URL; let size: CGFloat }
 
 struct TagDots: View {
     let tags: [String]

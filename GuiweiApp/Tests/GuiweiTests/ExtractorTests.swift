@@ -16,9 +16,9 @@ final class ExtractorTests: XCTestCase {
         }
     }
 
-    // 65MB 纯文本文件：读前的大小上限必须在真正 String(contentsOf:) 之前拦下，
-    // 否则会整文件读入内存再截断——这里断言拿到空文本且明显没有整读（<2s）。
-    func testExtractForIndexSkipsOversizedTextFileQuickly() async throws {
+    // 65MB 纯文本文件：只读开头（索引上限 × 4 字节），不整文件读入内存。
+    // 以前超过 64 MB 的直接跳过、搜不到；现在开头照样进索引，并且明显没有整读（<2s）。
+    func testExtractForIndexReadsOnlyHeadOfOversizedTextFile() async throws {
         let url = temporaryDirectory.appendingPathComponent("huge.txt")
         let size = 65 * 1024 * 1024
         let data = Data(repeating: 0x61, count: size)
@@ -28,8 +28,17 @@ final class ExtractorTests: XCTestCase {
         let result = await Extractor.extractForIndex(url)
         let elapsed = Date().timeIntervalSince(start)
 
-        XCTAssertTrue(result.text.isEmpty)
+        XCTAssertEqual(result.text.count, Extractor.indexMax)
         XCTAssertLessThan(elapsed, 2.0)
+    }
+
+    // 按字节截断切在多字节字符中间：不能留下替换符
+    func testExtractTextDropsHalfCharacterAtByteCut() throws {
+        let url = temporaryDirectory.appendingPathComponent("cjk.txt")
+        try Data(("a" + String(repeating: "文", count: 100)).utf8).write(to: url)   // 1 + 300 字节，预算 40 字节切在字中间
+        let text = Extractor.extractText(url, maxChars: 10)
+        XCTAssertFalse(text.unicodeScalars.contains("\u{FFFD}"))
+        XCTAssertEqual(text, "a" + String(repeating: "文", count: 13))
     }
 
     // 对照组：远小于上限的文本文件必须照常读出内容，确认限制没有误伤正常文件。

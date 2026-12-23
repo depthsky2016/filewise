@@ -15,10 +15,8 @@ struct InspectorView: View {
             } else if let url = s.selection.first {
                 GetInfo(url: url)
             } else {
-                VStack(spacing: 10) {
-                    Image(systemName: "info.circle").font(.system(size: 30)).foregroundStyle(.tertiary)
-                    Text(L("选中项目查看信息")).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                // 没选中任何项（比如在空白处右键「显示简介」）：看的是当前文件夹自己，和访达一致
+                GetInfo(url: s.activePane.current)
             }
         }
     }

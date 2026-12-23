@@ -138,7 +138,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if visible { self.setupMenuBar() } else { self.removeMenuBar() }
         }
         if AppHooks.shared.menuBarAgentVisible { setupMenuBar() }
+        // 系统内存吃紧：把 3 GB 的模型权重提前还回去（平时要等闲置 3 分钟）。缩略图用 NSCache，系统自己会清。
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
+        pressure.setEventHandler { Task { await LocalLLM.shared.unloadForMemoryPressure() } }
+        pressure.resume()
+        memoryPressureSource = pressure
     }
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
 
     // 退出保护：有文件任务（含撤销，M4）在跑时 ⌘Q 不能直接走到下面的 _exit(0)——那会把拷贝 / 移动砍在半路，
     // 目的地留下半个临时文件，已完成的部分也来不及写撤销记录。先问用户：等完成再退 / 取消任务再退 / 不退。

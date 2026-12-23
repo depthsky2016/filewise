@@ -67,7 +67,7 @@ enum Extractor {
         if ext == "pdf" { return await extractPDF(url) }
         if imageExt.contains(ext) { return (clip(await ocrImage(url)), "image-ocr") }
         if officeExt.contains(ext) { return (clip(extractAttributed(url)), "office") }
-        if textExt.contains(ext) { return (clip(extractText(url)), "text") }
+        if textExt.contains(ext) { return (clip(extractText(url, maxChars: snippetMax)), "text") }
         return ("", "skip")
     }
 
@@ -79,7 +79,7 @@ enum Extractor {
         if ext == "pdf" { return await extractPDFForIndex(url) }
         if imageExt.contains(ext) { return (clipIndex(await ocrImage(url)), "image-ocr") }
         if officeExt.contains(ext) { return (clipIndex(extractAttributed(url)), "office") }
-        if textExt.contains(ext) { return (clipIndex(extractText(url)), "text") }
+        if textExt.contains(ext) { return (clipIndex(extractText(url, maxChars: indexMax)), "text") }
         return ("", "metadata")
     }
 
@@ -95,11 +95,18 @@ enum Extractor {
         return size > maxPlainReadBytes
     }
 
-    static func extractText(_ url: URL) -> String {
-        if oversized(url) { return "" }
-        if let s = try? String(contentsOf: url, encoding: .utf8) { return s }
-        if let d = try? Data(contentsOf: url) { return String(decoding: d, as: UTF8.self) }
-        return ""
+    /// 只读文件开头：调用方最多要 maxChars 个字符，一个字符最多 4 个 UTF-8 字节，所以读 maxChars × 4 字节就够。
+    /// 以前是整文件读进内存再截断（上限 64 MB），索引一个大日志就白占几十 MB。
+    static func extractText(_ url: URL, maxChars: Int) -> String {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
+        defer { try? handle.close() }
+        let budget = maxChars * 4
+        guard let data = try? handle.read(upToCount: budget + 1), !data.isEmpty else { return "" }
+        let truncated = data.count > budget
+        var text = String(decoding: truncated ? data.prefix(budget) : data, as: UTF8.self)
+        // 按字节截断可能把最后一个字符切成两半，解码成替换符：去掉
+        if truncated { while text.unicodeScalars.last == "\u{FFFD}" { text.unicodeScalars.removeLast() } }
+        return text
     }
 
     static func extractAttributed(_ url: URL) -> String {

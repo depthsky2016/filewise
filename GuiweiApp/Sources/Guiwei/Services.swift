@@ -224,8 +224,15 @@ actor ThumbnailCache {
         return max(bytes, 1)
     }
 
+    /// 键里带修改时间和字节数：文件被改过（重新导出的图、编辑过的文稿）就是另一个键，不再一直显示旧图。
+    nonisolated static func cacheKey(_ url: URL, size: CGFloat) -> String {
+        var info = stat()
+        guard stat(url.path, &info) == 0 else { return "\(url.path)|\(Int(size))" }
+        return "\(url.path)|\(Int(size))|\(info.st_mtimespec.tv_sec).\(info.st_mtimespec.tv_nsec)|\(info.st_size)"
+    }
+
     func thumbnail(_ url: URL, size: CGFloat, scale: CGFloat) async -> NSImage? {
-        let key = "\(url.path)|\(Int(size))"
+        let key = Self.cacheKey(url, size: size)
         if let img = cache.object(forKey: key as NSString) { return img }
         // 同键已在生成：直接等那一次的结果（生成体跑在 actor 之外，等待期间别的键照常进出）
         if let running = inFlight[key] { return await running.value }
@@ -262,12 +269,21 @@ final class FSWatcher {
     }
 
     // 在 queue 上反复取消+重排，只有安静 0.5s 后才 hop 一次主线程
+    // 持续写入的目录（下载中、日志、解压）永远安静不下来：从第一条没送出的事件起最多等 maxWait 就刷新一次。
+    private var firstPending: DispatchTime?
+    static let maxWait: TimeInterval = 2
     private func schedule() {
         work?.cancel()
         let cb = onChange
-        let item = DispatchWorkItem { DispatchQueue.main.async { cb() } }
+        let now = DispatchTime.now()
+        let first = firstPending ?? now
+        firstPending = first
+        let item = DispatchWorkItem { [weak self] in
+            self?.firstPending = nil
+            DispatchQueue.main.async { cb() }
+        }
         work = item
-        queue.asyncAfter(deadline: .now() + 0.5, execute: item)
+        queue.asyncAfter(deadline: min(now + 0.5, first + Self.maxWait), execute: item)
     }
 
     func stop() { source?.cancel(); source = nil; work?.cancel() }

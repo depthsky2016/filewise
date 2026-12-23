@@ -51,6 +51,16 @@ final class ThumbnailCacheTests: XCTestCase {
         XCTAssertEqual(counter.count(file(1).path), 1)
     }
 
+    func testKeyChangesWhenFileIsModified() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("fw-thumbkey-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("one".utf8).write(to: url)
+        let first = ThumbnailCache.cacheKey(url, size: 64)
+        XCTAssertEqual(first, ThumbnailCache.cacheKey(url, size: 64), "没改过：键稳定")
+        try Data("three".utf8).write(to: url)
+        XCTAssertNotEqual(first, ThumbnailCache.cacheKey(url, size: 64), "内容改了（字节数或修改时间变了）：换键，不再给旧图")
+    }
+
     func testDifferentSizeIsDifferentKey() async {
         let counter = Counter()
         let cache = ThumbnailCache(generate: { url, size, _ in counter.hit("\(url.path)|\(Int(size))"); return Self.bitmapImage(pixels: 8) })

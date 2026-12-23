@@ -314,9 +314,23 @@ struct FileTableView: NSViewRepresentable {
                 syncSizes = true
             }
             if syncSizes { syncFolderSizes() }
+            let cut = state.cutSet   // 读取即订阅：剪切 / 粘贴完成 / 改为拷贝后，可见行的淡化跟着变
+            if cut != lastCut { lastCut = cut; syncCutDimming() }
             if !editing { syncSelectionToTable() }
             handleEditingRequest()
             ready = true
+        }
+
+        private var lastCut: Set<URL> = []
+        private func syncCutDimming() {
+            guard let table else { return }
+            let col = table.column(withIdentifier: NSUserInterfaceItemIdentifier("name"))
+            guard col >= 0 else { return }
+            let rows = table.rows(in: table.visibleRect)
+            guard rows.length > 0 else { return }
+            for r in rows.location..<(rows.location + rows.length) where r < items.count {
+                (table.view(atColumn: col, row: r, makeIfNecessary: false) as? NameCellView)?.setCut(lastCut.contains(items[r].url))
+            }
         }
 
         /// 表格里正有一个文本框在编辑（行内改名、AI 建议名）
@@ -591,7 +605,8 @@ struct FileTableView: NSViewRepresentable {
             switch fc {
             case .name:
                 let c = (tableView.makeView(withIdentifier: cellID, owner: self) as? NameCellView) ?? NameCellView(id: cellID, delegate: self)
-                c.configure(item, icon: state.icon(item.url, isDir: item.isDir, isPackage: item.isPackage, isLink: item.isLink))
+                c.configure(item, icon: state.icon(item.url, isDir: item.isDir, isPackage: item.isPackage, isLink: item.isLink),
+                            cut: state.cutSet.contains(item.url))
                 c.setRenameByClick(Habits.clickToRename)
                 cell = c
             case .tags:
@@ -1053,6 +1068,12 @@ final class NameCellView: NSTableCellView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    /// 已剪切、等待粘贴的项：图标和名字变淡（和访达一致）
+    func setCut(_ cut: Bool) {
+        imageView?.alphaValue = cut ? 0.4 : 1
+        textField?.alphaValue = cut ? 0.5 : 1
+    }
+
     /// 名称格子能不能直接点进编辑（见 Coordinator.syncNameEditability）。不可编辑时也不可选（否则点文字会选中一段字）。
     func setRenameByClick(_ on: Bool) {
         guard let tf = textField, tf.isEditable != on else { return }
@@ -1060,8 +1081,9 @@ final class NameCellView: NSTableCellView {
         if !on { tf.isSelectable = false }
     }
 
-    func configure(_ item: FileItem, icon: NSImage) {
+    func configure(_ item: FileItem, icon: NSImage, cut: Bool = false) {
         imageView?.image = icon
+        setCut(cut)
         textField?.stringValue = item.name     // 真实文件名，不带任何装饰
         tagDots.tags = item.tags
         tagDots.isHidden = item.tags.isEmpty

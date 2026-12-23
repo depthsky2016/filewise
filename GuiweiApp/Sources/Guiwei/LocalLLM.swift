@@ -229,6 +229,19 @@ actor LocalLLM {
         loadedPath = nil
     }
 
+    /// 系统内存吃紧时提前释放：不等满 idleUnloadSeconds。刚用过（10 秒内，多半是批量整理的两个文件之间）不放，
+    /// 否则每个文件都要重装一次模型。返回是否真的释放了。
+    static let pressureGraceSeconds: TimeInterval = 10
+    @discardableResult
+    func unloadForMemoryPressure(now: Date = Date()) -> Bool {
+        guard handle.isLoaded, now.timeIntervalSince(lastUse) >= LocalLLM.pressureGraceSeconds else { return false }
+        idleTask?.cancel()
+        handle.drop()
+        triedLoad = false
+        loadedPath = nil
+        return true
+    }
+
     /// describe 槽的完整提示词（ChatML）。纯函数，单测钉住形状：与 docs/research/prodcheck-20261003/make_prompts.py --nl 逐字一致。
     /// 注意：提示词里绝不能展示输出模板（如 {"v":"..."}），否则弱模型会把占位符「...」照抄进去。只问内容，让语法管字符集。
     /// assistant 后必须有换行：ChatML 的 assistant 轮是「角色行 + \n + 内容」，缺了它模型被拖进不自然的续写。

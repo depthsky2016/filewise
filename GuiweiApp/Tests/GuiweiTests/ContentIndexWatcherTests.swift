@@ -225,6 +225,38 @@ final class ContentIndexWatcherTests: XCTestCase {
         XCTAssertLessThan(incremental * 10, full, "增量处理一个文件必须比整树重扫便宜一个数量级以上")
     }
 
+    /// 手动测量：FW_SCAN_MEM_DB 指向真实索引库的副本（cp -c 克隆），对下载和桌面跑一轮整树扫描，打印峰值内存。
+    /// 2026-12-23 基线（一次性枚举 + 现存路径集合）：33.8 万个文件 770 MB。
+    func testFullScanPeakMemoryOnRealLibrary() async throws {
+        guard let path = ProcessInfo.processInfo.environment["FW_SCAN_MEM_DB"] else { throw XCTSkip("手动测量用") }
+        func footprint() -> Int {
+            var info = task_vm_info_data_t()
+            var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+            _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+            return Int(info.phys_footprint) / 1_000_000
+        }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let db = try ContentIndexDatabase(url: URL(fileURLWithPath: path))
+        let before = footprint()
+        actor Peak {
+            var value = 0; var lastLogged = -1.0
+            func see(_ v: Int, _ f: Double = 1, _ n: Int = 0) {
+                value = max(value, v)
+                if f - lastLogged >= 0.05 { lastLogged = f; print("SCAN-MEM-STEP \(Int(f * 100))% footprint=\(v) MB docs=\(n)") }
+            }
+        }
+        let peak = Peak()
+        let start = Date()
+        let outcome = await ContentIndexPipeline.fullScan(
+            db: db, roots: [home.appendingPathComponent("Downloads"), home.appendingPathComponent("Desktop")],
+            isCancelled: { false }, progress: { f, n in await peak.see(footprint(), f, n) })
+        await peak.see(footprint())
+        let top = await peak.value
+        print("SCAN-MEM before=\(before) MB peak=\(top) MB docs=\(outcome.indexedCount) error=\(outcome.error ?? "-") seconds=\(Int(Date().timeIntervalSince(start)))")
+        XCTAssertLessThan(top - before, 250)
+    }
+
     func testFullScanReportsThrottledProgressAndHonoursCancellation() async throws {
         let root = dir.appendingPathComponent("prog")
         for i in 0..<1_500 { try write("p\(i)", to: root.appendingPathComponent("f\(i).txt")) }

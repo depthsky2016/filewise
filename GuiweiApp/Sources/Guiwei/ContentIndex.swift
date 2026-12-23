@@ -474,6 +474,12 @@ actor ContentIndexDatabase {
     }
 
     func prune(roots: [String], existingPaths: Set<String>) throws {
+        try prune(roots: roots, isStale: { !existingPaths.contains($0) })
+    }
+
+    /// 整树扫描收尾用：逐行问「这条还该留着吗」，不需要调用方先攒一份全部现存路径的集合
+    ///（33 万个文件的集合约 100 MB，再加枚举结果数组，一次扫描曾占到 770 MB）。
+    func prune(roots: [String], isStale: @Sendable (String) -> Bool) throws {
         try ensureMigrated()
         let stmt = try prepare("SELECT path FROM documents")
         defer { sqlite3_finalize(stmt) }
@@ -484,7 +490,7 @@ actor ContentIndexDatabase {
             guard let c = sqlite3_column_text(stmt, 0) else { continue }
             let path = String(cString: c)
             let belongs = roots.contains { path == $0 || path.hasPrefix($0 + "/") }
-            if belongs && !existingPaths.contains(path) { stale.append(path) }
+            if belongs && isStale(path) { stale.append(path) }
         }
         // 每 500 条一个事务：既不是「一行一个事务」，也不会因为一次删几万行把 WAL 撑得很大
         for chunk in stride(from: 0, to: stale.count, by: 500).map({ Array(stale[$0..<min($0 + 500, stale.count)]) }) {
@@ -749,31 +755,76 @@ enum ContentIndexScanner {
     }
 
     /// `excluding`：路径前缀（真实路径写法，目录带结尾的 /），命中的文件不入索引——Filewise 自己的库文件和偏好设置，见 ContentIndexEventPlanner.plan。
+    /// 一次性拿全部结果，只给小子树（新建 / 改名进来的目录）和测试用；整树扫描走 Cursor 分批取。
     static func files(in roots: [URL], excluding: [String] = []) -> [IndexedFile] {
-        let fm = FileManager.default
+        let cursor = Cursor(roots: roots, excluding: excluding)
         var output: [IndexedFile] = []
-        for root in roots where fm.fileExists(atPath: root.path) {
-            // 从根的真实路径起枚举：FileManager.enumerator 对符号链接的根什么也枚举不出，
-            // 而 FSEvents 和增量路径本来就用真实路径。三条路径（整树 / 增量 / prune）才落在同一种写法上。
-            let base = WatchRoot.realpath(root.path).map { URL(fileURLWithPath: $0) } ?? root
-            guard let enumerator = fm.enumerator(at: base, includingPropertiesForKeys: Array(resourceKeys),
-                                                  options: [.skipsHiddenFiles], errorHandler: { _, _ in true }) else { continue }
-            for case let url as URL in enumerator {
-                if FileFilter.shouldSkipForIndexing(url) {
-                    if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-                        enumerator.skipDescendants()
+        while let batch = cursor.next(512) { output += batch }
+        return output
+    }
+
+    /// 分批枚举。整树扫描以前先把所有文件攒成一个数组再处理，枚举器给出的每个 URL 还带着属性缓存，
+    /// 实测 33.8 万个文件占 670 MB；现在一批 512 个，处理完就放掉。只能在一个任务里顺序调用。
+    final class Cursor: @unchecked Sendable {
+        private var pending: [URL]
+        private let excluding: [String]
+        private var enumerator: FileManager.DirectoryEnumerator?
+
+        init(roots: [URL], excluding: [String] = []) {
+            pending = roots.reversed()
+            self.excluding = excluding
+        }
+
+        /// 下一批；全部枚举完返回 nil。
+        func next(_ limit: Int) -> [IndexedFile]? {
+            autoreleasepool {
+                var output: [IndexedFile] = []
+                while output.count < limit {
+                    guard let enumerator = enumerator ?? advance() else { break }
+                    guard let url = enumerator.nextObject() as? URL else { self.enumerator = nil; continue }
+                    if FileFilter.shouldSkipForIndexing(url) {
+                        if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                            enumerator.skipDescendants()
+                        }
+                        continue
                     }
-                    continue
+                    let values = try? url.resourceValues(forKeys: resourceKeys)
+                    if values?.isDirectory == true { continue }
+                    if excluding.contains(where: { url.path.hasPrefix($0) }) { continue }
+                    // 重新造一个 URL：枚举器给的那个带着属性缓存，留着它等于把缓存也留着
+                    output.append(IndexedFile(url: URL(fileURLWithPath: url.path),
+                                              size: size(of: values),
+                                              modified: values?.contentModificationDate ?? Date.distantPast))
                 }
-                let values = try? url.resourceValues(forKeys: resourceKeys)
-                if values?.isDirectory == true { continue }
-                if excluding.contains(where: { url.path.hasPrefix($0) }) { continue }
-                output.append(IndexedFile(url: url,
-                                          size: size(of: values),
-                                          modified: values?.contentModificationDate ?? Date.distantPast))
+                return output.isEmpty && enumerator == nil && pending.isEmpty ? nil : output
             }
         }
-        return output
+
+        private func advance() -> FileManager.DirectoryEnumerator? {
+            let fm = FileManager.default
+            while let root = pending.popLast() {
+                guard fm.fileExists(atPath: root.path) else { continue }
+                // 从根的真实路径起枚举：FileManager.enumerator 对符号链接的根什么也枚举不出，
+                // 而 FSEvents 和增量路径本来就用真实路径。三条路径（整树 / 增量 / prune）才落在同一种写法上。
+                let base = WatchRoot.realpath(root.path).map { URL(fileURLWithPath: $0) } ?? root
+                if let e = fm.enumerator(at: base, includingPropertiesForKeys: Array(resourceKeys),
+                                         options: [.skipsHiddenFiles], errorHandler: { _, _ in true }) {
+                    enumerator = e
+                    return e
+                }
+            }
+            return nil
+        }
+    }
+
+    /// 整树扫描结束后，库里这条路径是否该清掉：文件没了、被设成隐藏、落进了不索引的目录或排除前缀。
+    /// 和 Cursor 的收录条件对应，所以不必记住「这一轮见过哪些路径」。
+    static func isStale(_ path: String, excluding: [String]) -> Bool {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return true }
+        if info.st_flags & UInt32(UF_HIDDEN) != 0 { return true }
+        if excluding.contains(where: { path.hasPrefix($0) }) { return true }
+        return FileFilter.shouldSkipForIndexing(URL(fileURLWithPath: path))
     }
 }
 
@@ -924,30 +975,35 @@ enum ContentIndexPipeline {
     static func fullScan(db: ContentIndexDatabase, roots: [URL], excluding: [String] = [], isCancelled: @Sendable () -> Bool,
                          progress: @Sendable (_ fraction: Double, _ indexedCount: Int) async -> Void) async -> Outcome {
         var outcome = Outcome()
-        let files = await Task.detached(priority: .utility) { ContentIndexScanner.files(in: roots, excluding: excluding) }.value
-        var existing = Set<String>()
-        existing.reserveCapacity(files.count)
+        // 总数用库里现有条数估：不再为了算进度先把整棵树枚举一遍攒在内存里
+        let estimate = (try? await db.count()) ?? 0
+        let cursor = ContentIndexScanner.Cursor(roots: roots, excluding: excluding)
         var extractBudget = 200   // 洪水闸：一轮最多发 200 条单文件 extract 事件，其余只计入 index_build 汇总
         var throttle = ProgressThrottle()
+        var processed = 0
 
-        for (offset, file) in files.enumerated() {
-            if isCancelled() { outcome.cancelled = true; return outcome }
-            existing.insert(file.url.path)
-            do { try await indexIfNeeded(file, db: db, extractBudget: &extractBudget) }
-            catch { outcome.error = error.localizedDescription }
-            let done = offset + 1 == files.count
-            if throttle.admit(offset: Int64(offset + 1), total: Int64(files.count), now: Date(), force: done) {
-                await progress(files.isEmpty ? 1 : Double(offset + 1) / Double(files.count), (try? await db.count()) ?? 0)
+        while let batch = cursor.next(512) {
+            for file in batch {
+                if isCancelled() { outcome.cancelled = true; return outcome }
+                do { try await indexIfNeeded(file, db: db, extractBudget: &extractBudget) }
+                catch { outcome.error = error.localizedDescription }
+                processed += 1
+                // 估的总数可能偏小（新增了很多文件）：分母至少比已处理的多一点，进度只往前走、扫完才到 1
+                let fraction = Double(processed) / max(Double(estimate), Double(processed) * 1.1 + 1)
+                if throttle.admit(offset: Int64(fraction * 1_000_000), total: 1_000_000, now: Date(), force: false) {
+                    await progress(fraction, (try? await db.count()) ?? 0)
+                }
             }
         }
         if isCancelled() { outcome.cancelled = true; return outcome }
         do {
-            try await db.prune(roots: ownershipRoots(roots), existingPaths: existing)
+            try await db.prune(roots: ownershipRoots(roots), isStale: { ContentIndexScanner.isStale($0, excluding: excluding) })
             outcome.indexedCount = try await db.count()
         } catch {
             outcome.error = error.localizedDescription
             outcome.pruneFailed = true
         }
+        await progress(1, outcome.indexedCount)
         return outcome
     }
 

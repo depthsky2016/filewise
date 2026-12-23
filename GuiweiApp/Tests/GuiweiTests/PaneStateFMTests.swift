@@ -251,6 +251,43 @@ final class PaneStateFMTests: XCTestCase {
         XCTAssertGreaterThan(pane.displayedStamp, s1, "筛选词变化要重算")
     }
 
+    // MARK: 2026-12-23 补课：文件夹内过滤 / ⌘↑ / 批量规则范围
+
+    func testFolderFilterMatchesPinyinInitialsAndMultipleWords() {
+        let pane = PaneState(work, owner: nil)
+        pane.items = [fi("季度报告 2026.pdf"), fi("合同.docx"), fi("report final.txt")]
+        pane.filterText = "jdbg"
+        XCTAssertEqual(pane.displayed.map(\.name), ["季度报告 2026.pdf"], "首字母")
+        pane.filterText = "hetong"
+        XCTAssertEqual(pane.displayed.map(\.name), ["合同.docx"], "全拼")
+        pane.filterText = "final report"
+        XCTAssertEqual(pane.displayed.map(\.name), ["report final.txt"], "多词取交集，不要求顺序")
+    }
+
+    func testGoUpSelectsTheFolderWeCameFrom() async throws {
+        let parent = try mkdir("up")
+        let child = try mkdir("up/child")
+        try touch(parent, ["a.txt"])
+        let pane = PaneState(child, owner: BrowserState())
+        pane.go(child, record: false)
+        try await wait("child loaded") { pane.phase == .loaded }
+        pane.goUp()
+        try await wait("parent loaded with selection") { pane.current.selectionKey == parent.selectionKey && !pane.selection.isEmpty }
+        XCTAssertEqual(pane.selection.map(\.lastPathComponent), ["child"])
+    }
+
+    func testBatchRuleOnlyTouchesSelectionWhenSeveralSelected() {
+        let state = BrowserState()
+        let pane = state.activePane
+        pane.items = [fi("a.txt"), fi("b.txt"), fi("c.txt")]
+        pane.selection = [pane.items[0].url, pane.items[1].url]
+        state.applyBatchRule(find: "", replace: "", prefix: "x-", addSeq: false)
+        XCTAssertEqual(pane.items.map(\.suggestion), ["x-a.txt", "x-b.txt", nil])
+        pane.selection = []
+        state.applyBatchRule(find: "", replace: "", prefix: "y-", addSeq: false)
+        XCTAssertEqual(pane.items.map(\.suggestion), ["y-a.txt", "y-b.txt", "y-c.txt"], "没有选区 = 整个文件夹")
+    }
+
     // MARK: 手写的 items 观察（SwiftUI 靠它重绘表格）
 
     func testItemsObservationFiresOnAssignmentAndInPlaceMutation() {

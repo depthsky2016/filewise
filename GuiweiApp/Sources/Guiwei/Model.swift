@@ -230,8 +230,9 @@ final class PaneState: Identifiable {
         let filters = search.filters
         if displayedCacheRev == itemsRevision, displayedCacheFilter == filter, displayedCacheTag == tag, displayedCacheFilters == filters { return displayedCache }
         let now = Date()
+        let matcher = NameSearchMatcher(query: filter)   // 与递归搜索同一套：多词取交集、汉字名可用全拼和首字母
         let list = (filter.isEmpty && tag == nil && !filters.isActive) ? all : all.filter { it in
-            if !filter.isEmpty, !it.name.localizedCaseInsensitiveContains(filter) { return false }
+            if !filter.isEmpty, !matcher.matches(it.name) { return false }
             if let t = tag, !it.tags.contains(t) { return false }
             if filters.isActive, !filters.matches(it, now: now) { return false }
             return true
@@ -302,7 +303,8 @@ final class PaneState: Identifiable {
         if mine.isEmpty { return }
         selection = mine
     }
-    func goUp() { if canUp { navigate(to: current.deletingLastPathComponent()) } }
+    /// 回上层后选中刚离开的那个文件夹（和访达一致）：连按 ⌘↑ 一路往上时知道自己从哪来，方向键也接着这一行走。
+    func goUp() { if canUp { navigate(to: current.deletingLastPathComponent(), selecting: [current]) } }
     func goBack() { guard let d = back.popLast() else { return }; forward.append(current); go(d, record: false, restoreView: true) }
     func goForward() { guard let d = forward.popLast() else { return }; back.append(current); go(d, record: false, restoreView: true) }
     func refresh() { rebuild(preserveSelection: true) }

@@ -118,6 +118,15 @@ struct Sidebar: View {
         }
     }
 
+    /// 能不能推出：启动盘和内置的固定分区不能（以前每个卷都带推出按钮，点系统盘只会得到一条报错）。
+    static func canEject(_ volume: URL) -> Bool {
+        if volume.path == "/" { return false }
+        let v = try? volume.resourceValues(forKeys: [.volumeIsEjectableKey, .volumeIsRemovableKey, .volumeIsInternalKey, .volumeIsLocalKey])
+        if v?.volumeIsEjectable == true || v?.volumeIsRemovable == true { return true }
+        if v?.volumeIsLocal == false { return true }          // 网络卷：断开连接
+        return v?.volumeIsInternal != true                    // 外置硬盘（不报 ejectable 的也有）
+    }
+
     private var locationsSection: some View {
         Section(isExpanded: expanded(.locations)) {
             Button { s.showConnectServer = true } label: { Label(L("连接服务器…"), systemImage: "network") }
@@ -125,9 +134,11 @@ struct Sidebar: View {
             ForEach(s.volumes, id: \.self) { v in
                 let name = volumeDisplayName(path: v.path, connectedHosts: s.connectedServerHosts,
                                              systemVolumeName: model.volumeName(v), fallback: displayName(v))
-                SidebarFolderRow(id: "vol:" + v.path, url: v, title: name, icon: "externaldrive", spot: $spot, trailing: {
-                    Button { s.ejectVolume(v) } label: { Image(systemName: "eject") }
-                        .buttonStyle(.plain).help(L("推出 %@", model.volumeName(v) ?? name))
+                SidebarFolderRow(id: "vol:" + v.path, url: v, title: name, icon: Self.canEject(v) ? "externaldrive" : "internaldrive", spot: $spot, trailing: {
+                    if Self.canEject(v) {
+                        Button { s.ejectVolume(v) } label: { Image(systemName: "eject") }
+                            .buttonStyle(.plain).help(L("推出 %@", model.volumeName(v) ?? name))
+                    }
                 })
             }
         } header: { Text(L("位置")) }
