@@ -6,6 +6,10 @@ import Vision
 import ImageIO
 
 // 全部本地、零外部 CLI 依赖：PDFKit(PDF) + Vision(图片/扫描件 OCR) + NSAttributedString(Office) + 直读(文本)
+//
+// 内存：Foundation / PDFKit / AppKit 读文件时把内容放进自动释放池，而索引循环是一个几小时不停的 async 任务，
+// 只要线程没有真正挂起，池子就不排空——连续读 3 万个文本文件，已经没人用的内容能攒到 480 MB。
+// 所以每个会读文件内容的同步步骤都自带 autoreleasepool，用完当场还；新加抽取路径时照做。
 enum Extractor {
     static let snippetMax = 1800
     /// 索引正文上限：避免把日志/导出文件无限塞进内存和 SQLite；搜索对绝大多数办公文件已足够，命名仍使用更小的 snippetMax。
@@ -27,10 +31,12 @@ enum Extractor {
     // iCloud 有权威下载状态；三方 File Provider（Dropbox/Google Drive/OneDrive）无该键 →
     // 用 dataless 特征：逻辑大小>0 但本地分配 0 字节（内容没落地）。
     static func isOnlineOnly(_ url: URL) -> Bool {
-        guard let v = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .fileSizeKey, .totalFileAllocatedSizeKey]) else { return false }
-        if let st = v.ubiquitousItemDownloadingStatus { return st == .notDownloaded }
-        if let logical = v.fileSize, logical > 0, let alloc = v.totalFileAllocatedSize { return alloc == 0 }
-        return false
+        autoreleasepool {
+            guard let v = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .fileSizeKey, .totalFileAllocatedSizeKey]) else { return false }
+            if let st = v.ubiquitousItemDownloadingStatus { return st == .notDownloaded }
+            if let logical = v.fileSize, logical > 0, let alloc = v.totalFileAllocatedSize { return alloc == 0 }
+            return false
+        }
     }
 
     // 用户显式要求时才下载（materialize）在线文件：iCloud 触发下载 + 协调读等它落地；三方 File Provider 靠协调读触发。
@@ -98,6 +104,10 @@ enum Extractor {
     /// 只读文件开头：调用方最多要 maxChars 个字符，一个字符最多 4 个 UTF-8 字节，所以读 maxChars × 4 字节就够。
     /// 以前是整文件读进内存再截断（上限 64 MB），索引一个大日志就白占几十 MB。
     static func extractText(_ url: URL, maxChars: Int) -> String {
+        autoreleasepool { readText(url, maxChars: maxChars) }
+    }
+
+    private static func readText(_ url: URL, maxChars: Int) -> String {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
         defer { try? handle.close() }
         let budget = maxChars * 4
@@ -111,20 +121,47 @@ enum Extractor {
 
     static func extractAttributed(_ url: URL) -> String {
         if oversized(url) { return "" }
-        if let a = try? NSAttributedString(url: url, options: [:], documentAttributes: nil) {
-            return a.string
+        return autoreleasepool {
+            guard let a = try? NSAttributedString(url: url, options: [:], documentAttributes: nil) else { return "" }
+            // a.string 桥接过来的仍是富文本存储的引用：复制成原生字符串，富文本本身才能随池子释放
+            var text = a.string
+            text.makeContiguousUTF8()
+            return text
         }
-        return ""
+    }
+
+    /// 把一页渲染成位图送 OCR。每页都重新打开一次文档：PDFKit 会把渲染过的页的解码图留在文档对象里，
+    /// 带签章 / 水印叠加图（JPEG + 灰度蒙版）的扫描页每页留约 43 MB，35 页的合同一路涨到 820 MB，文档释放后分配器也迟迟不还（静置后还占 500 MB 以上）。
+    /// 逐页重开后同一份文件峰值 330 MB、读完约 150 MB，识别文字逐字相同，耗时不变（2026-12-28 实测）。
+    static func renderForOCR(_ url: URL, page index: Int) -> CGImage? {
+        autoreleasepool {
+            guard let doc = PDFDocument(url: url) else { return nil }
+            if doc.isLocked { _ = doc.unlock(withPassword: "") }
+            guard let page = doc.page(at: index) else { return nil }
+            let box = page.bounds(for: .mediaBox)
+            let scale = max(1.0, min(3.0, 2200.0 / max(box.width, box.height)))
+            let size = CGSize(width: box.width * scale, height: box.height * scale)
+            return page.thumbnail(of: size, for: .mediaBox).cgImage(forProposedRect: nil, context: nil, hints: nil)
+        }
+    }
+
+    /// 一页的文本层，复制成原生字符串后随即释放该页的排版对象。
+    private static func pageString(_ doc: PDFDocument, page index: Int) -> String? {
+        autoreleasepool {
+            guard var text = doc.page(at: index)?.string else { return nil }
+            text.makeContiguousUTF8()
+            return text
+        }
     }
 
     static func extractPDF(_ url: URL) async -> (String, String) {
-        guard let doc = PDFDocument(url: url) else { return ("", "pdf") }
+        guard let doc = autoreleasepool(invoking: { PDFDocument(url: url) }) else { return ("", "pdf") }
         if doc.isLocked { _ = doc.unlock(withPassword: "") }   // 加密：试空密码
         if doc.isLocked { return ("", "pdf") }                  // 仍锁，读不了
 
         // 0) 元数据收割（免费高信号：Title/Subject 常常就是好名字）
         var meta = ""
-        let attrs = doc.documentAttributes ?? [:]
+        let attrs = autoreleasepool { doc.documentAttributes ?? [:] }
         for key in [PDFDocumentAttribute.titleAttribute, PDFDocumentAttribute.subjectAttribute, PDFDocumentAttribute.keywordsAttribute] {
             if let v = (attrs[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty { meta += v + "\n" }
         }
@@ -136,7 +173,7 @@ enum Extractor {
         // 1) 文本层（只读选页）+ 质量门
         var pageText = ""
         for i in pageIdxs {
-            if let t = doc.page(at: i)?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty {
+            if let t = pageString(doc, page: i)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty {
                 pageText += t + "\n"
             }
             if pageText.count >= 600 { break }   // 攒够命名所需就早停
@@ -150,11 +187,7 @@ enum Extractor {
         // 2) 文本层稀薄/乱码 → 渲染页面 OCR。涵盖：① 扫描件（本无文本层）② CID 字体 PDFKit 解不出正文的老版发票等
         var ocrText = ""
         for i in pageIdxs {
-            guard let page = doc.page(at: i) else { continue }
-            let box = page.bounds(for: .mediaBox)
-            let scale = max(1.0, min(3.0, 2200.0 / max(box.width, box.height)))
-            let size = CGSize(width: box.width * scale, height: box.height * scale)
-            if let cg = page.thumbnail(of: size, for: .mediaBox).cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            if let cg = renderForOCR(url, page: i) {
                 let o = (await ocrCGImage(cg)).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !o.isEmpty { ocrText += o + "\n" }
             }
@@ -173,19 +206,19 @@ enum Extractor {
 
     /// 索引 PDF 的完整正文。文本层 PDF 直接逐页读；扫描/CID PDF 才进入逐页 OCR，串行由索引器调度。
     static func extractPDFForIndex(_ url: URL) async -> (String, String) {
-        guard let doc = PDFDocument(url: url) else { return ("", "pdf") }
+        guard let doc = autoreleasepool(invoking: { PDFDocument(url: url) }) else { return ("", "pdf") }
         if doc.isLocked { _ = doc.unlock(withPassword: "") }
         if doc.isLocked { return ("", "pdf") }
 
         var meta = ""
-        let attrs = doc.documentAttributes ?? [:]
+        let attrs = autoreleasepool { doc.documentAttributes ?? [:] }
         for key in [PDFDocumentAttribute.titleAttribute, PDFDocumentAttribute.subjectAttribute, PDFDocumentAttribute.keywordsAttribute] {
             if let v = (attrs[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty { meta += v + "\n" }
         }
 
         var pageText = ""
         for i in 0..<doc.pageCount {
-            guard let t = doc.page(at: i)?.string, !t.isEmpty else { continue }
+            guard let t = pageString(doc, page: i), !t.isEmpty else { continue }
             pageText += t + "\n"
             if pageText.count >= indexMax { return (clipIndex(meta + pageText), "pdf-text") }
         }
@@ -194,11 +227,7 @@ enum Extractor {
 
         var ocrText = ""
         for i in 0..<doc.pageCount {
-            guard let page = doc.page(at: i) else { continue }
-            let box = page.bounds(for: .mediaBox)
-            let scale = max(1.0, min(3.0, 2200.0 / max(box.width, box.height)))
-            let size = CGSize(width: box.width * scale, height: box.height * scale)
-            if let cg = page.thumbnail(of: size, for: .mediaBox).cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            if let cg = renderForOCR(url, page: i) {
                 let o = (await ocrCGImage(cg)).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !o.isEmpty { ocrText += o + "\n" }
             }
@@ -244,6 +273,10 @@ enum Extractor {
     /// 解码一张图用于 OCR：长边 ≤ ocrMaxPixel 走原路径（NSImage，行为不变）；
     /// 更大的走 ImageIO 缩略图（保持宽高比、应用 EXIF 朝向）。缩略图失败时退回原路径。
     static func decodeForOCR(_ url: URL, maxPixel: Int = ocrMaxPixel) -> CGImage? {
+        autoreleasepool { decodeImage(url, maxPixel: maxPixel) }
+    }
+
+    private static func decodeImage(_ url: URL, maxPixel: Int) -> CGImage? {
         if let src = CGImageSourceCreateWithURL(url as CFURL, nil),
            let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
            let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,

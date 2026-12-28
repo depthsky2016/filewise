@@ -26,6 +26,9 @@ enum FileFilter {
     static let indexPackageDirs: Set<String> = [
         "Applications", ".app", ".framework", ".xcodeproj", ".xcworkspace", ".playground", ".xcarchive"
     ]
+    // 开发副本目录（git worktree 的惯用存放处）：里面是同一批源码的重复拷贝，成批增删会反复触发整树重扫。
+    // 只影响内容索引；浏览和 AI 改名照旧，所以不并进 devDirs。
+    static let indexCopyDirs: Set<String> = ["_worktrees"]
     // 一定是包的扩展名（访达里当文件的目录）：列表现在把它们当文件显示，但它们的名字是 App / 工程 / 资料库的身份，绝不让 AI 改。
     // 刻意不含 pages / numbers / key：新格式是单文件（zip），属于正常文档，仍可命名。
     static let packageExt: Set<String> = [
@@ -55,6 +58,7 @@ enum FileFilter {
         let components = url.pathComponents
         if url.lastPathComponent.hasPrefix(".") { return true }
         if !devDirs.isDisjoint(with: Set(components)) { return true }
+        if !indexCopyDirs.isDisjoint(with: Set(components)) { return true }
         if components.contains(where: { c in
             indexPackageDirs.contains(c) || indexPackageDirs.contains(where: { c.hasSuffix($0) })
         }) { return true }

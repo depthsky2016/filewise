@@ -96,6 +96,9 @@ actor ContentIndexDatabase {
     static let schemaVersion = 2
     /// prune 一次删掉的行数超过总数这个比例，就做一次增量 VACUUM。
     static let vacuumThreshold = 0.10
+    /// 清理每批看多少条 / 还多少页：一批结束就让出 actor，排队的搜索最多等一批。
+    static let pruneBatch = 200
+    static let vacuumBatchPages = 2_000
 
     private var db: OpaquePointer?
     private var ftsAvailable = false
@@ -473,39 +476,61 @@ actor ContentIndexDatabase {
         }
     }
 
-    func prune(roots: [String], existingPaths: Set<String>) throws {
-        try prune(roots: roots, isStale: { !existingPaths.contains($0) })
+    func prune(roots: [String], existingPaths: Set<String>) async throws {
+        try await prune(roots: roots, isStale: { !existingPaths.contains($0) })
     }
 
     /// 整树扫描收尾用：逐行问「这条还该留着吗」，不需要调用方先攒一份全部现存路径的集合
     ///（33 万个文件的集合约 100 MB，再加枚举结果数组，一次扫描曾占到 770 MB）。
-    func prune(roots: [String], isStale: @Sendable (String) -> Bool) throws {
+    ///
+    /// 分批做，批间让出 actor：搜索和清理在同一个 actor 上排队，一口气清完几十万条要好几分钟，
+    /// 期间「文件内容」搜索会一直没有结果。每批的「读路径 → 判断 → 删」中间不让出，不会删到刚写进来的行。
+    func prune(roots: [String], isStale: @Sendable (String) -> Bool) async throws {
         try ensureMigrated()
-        let stmt = try prepare("SELECT path FROM documents")
-        defer { sqlite3_finalize(stmt) }
-        var stale: [String] = []
-        var total = 0
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            total += 1
-            guard let c = sqlite3_column_text(stmt, 0) else { continue }
-            let path = String(cString: c)
-            let belongs = roots.contains { path == $0 || path.hasPrefix($0 + "/") }
-            if belongs && isStale(path) { stale.append(path) }
-        }
-        // 每 500 条一个事务：既不是「一行一个事务」，也不会因为一次删几万行把 WAL 撑得很大
-        for chunk in stride(from: 0, to: stale.count, by: 500).map({ Array(stale[$0..<min($0 + 500, stale.count)]) }) {
-            var batch: [Int64] = []
-            for path in chunk {
-                batch += try ids(sql: "SELECT id FROM documents WHERE path = ?1", binds: [path])
+        var cursor = "", total = 0, removed = 0
+        while true {
+            try Task.checkCancellation()
+            let page = try pathPage(after: cursor, limit: Self.pruneBatch)
+            guard let last = page.last else { break }
+            cursor = last.path
+            total += page.count
+            let stale = page.filter { row in
+                roots.contains { row.path == $0 || row.path.hasPrefix($0 + "/") } && isStale(row.path)
             }
-            try deleteBatch(batch)
+            try deleteBatch(stale.map(\.id))
+            removed += stale.count
+            await Task.yield()
         }
-        // 一次删掉超过 10% 的行：把空闲页还给磁盘（auto_vacuum=INCREMENTAL，不重写整库）
-        if total > 0, Double(stale.count) / Double(total) > Self.vacuumThreshold {
-            try execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            try execute("PRAGMA incremental_vacuum")
-            try execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        // 一次删掉超过 10% 的行：把空闲页还给磁盘（auto_vacuum=INCREMENTAL，不重写整库），同样分批
+        guard total > 0, Double(removed) / Double(total) > Self.vacuumThreshold else { return }
+        try execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        var free = try freePages()
+        while free > 0 {
+            try Task.checkCancellation()
+            try execute("PRAGMA incremental_vacuum(\(Self.vacuumBatchPages))")
+            await Task.yield()
+            let left = try freePages()
+            if left >= free { break }      // 不再减少（旧库没开 auto_vacuum 等）：别空转
+            free = left
         }
+        try execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    }
+
+    /// 按路径顺序取一页（走 path 的 UNIQUE 索引，不碰正文所在的数据页）。
+    private func pathPage(after path: String, limit: Int) throws -> [(id: Int64, path: String)] {
+        let stmt = try prepare("SELECT id, path FROM documents WHERE path > ?1 ORDER BY path LIMIT ?2")
+        defer { sqlite3_finalize(stmt) }
+        try bind(path, at: 1, to: stmt)
+        sqlite3_bind_int(stmt, 2, Int32(limit))
+        var out: [(id: Int64, path: String)] = []
+        while sqlite3_step(stmt) == SQLITE_ROW { out.append((sqlite3_column_int64(stmt, 0), text(stmt, 1))) }
+        return out
+    }
+
+    private func freePages() throws -> Int64 {
+        let stmt = try prepare("PRAGMA freelist_count")
+        defer { sqlite3_finalize(stmt) }
+        return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0
     }
 
     /// 把 WAL 合回主文件并截断（让磁盘上只剩一个 .sqlite；也是测量库体积的前提）。
@@ -999,6 +1024,9 @@ enum ContentIndexPipeline {
         do {
             try await db.prune(roots: ownershipRoots(roots), isStale: { ContentIndexScanner.isStale($0, excluding: excluding) })
             outcome.indexedCount = try await db.count()
+        } catch is CancellationError {
+            outcome.cancelled = true      // 已删的批次各自提交过，下一轮扫描接着清
+            return outcome
         } catch {
             outcome.error = error.localizedDescription
             outcome.pruneFailed = true

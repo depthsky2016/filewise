@@ -47,6 +47,7 @@ final class ContentIndexWatcherTests: XCTestCase {
             "\(r)/proj/target/debug/app", "\(r)/proj/dist/bundle.js", "\(r)/proj/Pods/Alamofire/a.swift", "\(r)/proj/.venv/lib/site.py",
             "\(r)/proj/__pycache__/m.pyc", "\(r)/App.app/Contents/Info.plist", "\(r)/Kit.framework/Versions/A/Kit", "\(r)/P.xcodeproj/project.pbxproj",
             "\(r)/.hidden/secret.txt", "\(r)/notes/.DS_Store", "\(r)/.cache/deep/er/file.txt",
+            "\(r)/proj/_worktrees/feature-a/README.md",
         ]
         let plan = ContentIndexEventPlanner.plan(events: noise.map { ev($0, created | modified) }, roots: [root])
         XCTAssertEqual(plan, .none, "这些路径扫描器本来就不会索引，事件必须直接丢弃")
@@ -60,7 +61,8 @@ final class ContentIndexWatcherTests: XCTestCase {
         // 决定性对照：建一棵真实目录树，扫描器认得的文件 = 规划器放行的路径，两边必须一致
         let root = dir.appendingPathComponent("tree")
         let all = ["docs/a.txt", "docs/sub/b.md", "src/main.swift", "node_modules/x/y.txt", ".git/config", ".hidden/h.txt", "build/o.txt",
-                   "App.app/Contents/i.txt", "target/t.txt", "DerivedData/d.txt", "ok/c.txt", "ok/.dot.txt", "Pods/p/q.txt", "venv/v.txt"]
+                   "App.app/Contents/i.txt", "target/t.txt", "DerivedData/d.txt", "ok/c.txt", "ok/.dot.txt", "Pods/p/q.txt", "venv/v.txt",
+                   "proj/_worktrees/a/readme.md", "proj/worktrees/readme.md"]
         for rel in all { try write(rel, to: root.appendingPathComponent(rel)) }
         let scanned = Set(ContentIndexScanner.files(in: [root]).map { $0.url.path })
         let planned = Set(all.compactMap { rel -> String? in
@@ -70,6 +72,55 @@ final class ContentIndexWatcherTests: XCTestCase {
         })
         XCTAssertEqual(planned, scanned)
         XCTAssertFalse(scanned.isEmpty)
+    }
+
+    func testCheckoutBurstInsideWorktreesDoesNotTriggerARescan() {
+        // 0.9.7：开发副本成批增删（一次 checkout 几千个文件）以前必然超过突发上限，每次都整树重扫
+        let root = dir.appendingPathComponent("root"); let r = root.path
+        let burst = (0..<3_000).map { ev("\(r)/proj/_worktrees/v1/src/file\($0).swift", created | modified) }
+        XCTAssertEqual(ContentIndexEventPlanner.plan(events: burst, roots: [root]), .none)
+    }
+
+    func testUpgradeRemovesWorktreeRowsAndKeepsTheOriginals() async throws {
+        // 老版本已经把副本索引进库：升级后第一轮整树扫描要把它们清掉，原件留着，磁盘上的文件一个不动
+        let root = dir.appendingPathComponent("root")
+        let original = root.appendingPathComponent("proj/readme.md"), copy = root.appendingPathComponent("proj/_worktrees/a/readme.md")
+        try write("originaltoken", to: original)
+        try write("copytoken", to: copy)
+        let db = try makeDB("upgrade.sqlite")
+        for url in [original, copy] {
+            try await db.upsert(ContentIndexDocument(path: url.path, name: url.lastPathComponent, directory: url.deletingLastPathComponent().path,
+                                                     extensionName: "md", modified: .distantPast, size: 1, source: "text", text: url == copy ? "copytoken" : "originaltoken"))
+        }
+        let outcome = await ContentIndexPipeline.fullScan(db: db, roots: [root], isCancelled: { false }, progress: { _, _ in })
+        XCTAssertNil(outcome.error)
+        let kept = try await db.search("originaltoken", limit: 5), dropped = try await db.search("copytoken", limit: 5)
+        XCTAssertEqual(kept.map(\.path), [original.path])
+        XCTAssertTrue(dropped.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path))
+        XCTAssertFalse(FileFilter.shouldSkipForNaming(root.appendingPathComponent("proj/_worktrees/a/合同.pdf")), "只影响索引，AI 改名照旧")
+    }
+
+    func testSearchIsAnsweredWhileALargePruneIsRunning() async throws {
+        let db = try makeDB("busy.sqlite")
+        let rows = 5_000
+        for i in 0..<rows {
+            try await db.upsert(ContentIndexDocument(path: String(format: "/r/%05d.txt", i), name: "\(i).txt", directory: "/r", extensionName: "txt",
+                                                     modified: .distantPast, size: 1, source: "text", text: i == rows - 1 ? "needletoken" : "filler \(i)"))
+        }
+        final class Seen: @unchecked Sendable { let lock = NSLock(); private var v = 0
+            func bump() { lock.withLock { v += 1 } }
+            var n: Int { lock.withLock { v } } }
+        let seen = Seen(), last = String(format: "/r/%05d.txt", rows - 1)
+        let prune = Task.detached(priority: .utility) { try await db.prune(roots: ["/r"], isStale: { seen.bump(); return $0 != last }) }
+        while seen.n == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        let hits = try await db.search("needletoken", limit: 5)
+        XCTAssertEqual(hits.map(\.path), [last])
+        XCTAssertLessThan(seen.n, rows, "搜索要插在清理中间得到答复，不能等整轮清完")
+        try await prune.value
+        let left = try await db.count(), consistent = try await db.integrityCheck()
+        XCTAssertEqual(left, 1)
+        XCTAssertTrue(consistent)
     }
 
     func testPlannerMergesFlagsPerPathAndKeepsDirectoryEvents() {
@@ -315,7 +366,7 @@ final class ContentIndexWatcherTests: XCTestCase {
 
         // 2) 开发 / 隐藏 / 应用包目录里的事件：被过滤掉，不索引、不重扫、连增量批次都不产生
         let passesBefore = index.incrementalPassCount
-        for rel in ["node_modules/pkg/x.txt", ".git/y.txt", "build/z.txt", ".hidden/h.txt", "Demo.app/Contents/i.txt", "DerivedData/d.txt"] {
+        for rel in ["node_modules/pkg/x.txt", ".git/y.txt", "build/z.txt", ".hidden/h.txt", "Demo.app/Contents/i.txt", "DerivedData/d.txt", "_worktrees/a/w.txt"] {
             try write("noisetoken inside \(rel)", to: root.appendingPathComponent(rel))
         }
         try await Task.sleep(nanoseconds: 5_000_000_000)    // FSEvents 延迟 1 s + 去抖 2 s + 余量
