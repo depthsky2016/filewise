@@ -1268,8 +1268,8 @@ final class FileNSTableView: NSTableView {
         super.draggingExited(sender)
     }
     override func draggingEnded(_ sender: NSDraggingInfo) {
+        // 不调 super：NSTableView 没有实现这个可选方法，调了就抛异常，系统的拖放收尾中断，之后再也拖不动（0.9.7 及以前）
         coordinator?.cancelSpringLoad()
-        super.draggingEnded(sender)
     }
 
     // Quick Look：表格在响应链上时自己接管面板，面板的方向键由代理转回来，选中跟着走

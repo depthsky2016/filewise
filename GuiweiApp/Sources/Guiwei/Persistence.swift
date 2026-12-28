@@ -198,9 +198,7 @@ struct UndoLogEntry: Codable, Sendable {
 final class UndoLog {
     static let shared = UndoLog()
 
-    private let dir = FileManager.default
-        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Filewise", isDirectory: true)
+    private let dir = FilewisePaths.base
     private var fileURL: URL { dir.appendingPathComponent("undo.log") }
     // 单行写入串行化，避免并发 apply 时交错写坏 JSONL
     private let queue = DispatchQueue(label: "fyi.filewise.undolog")

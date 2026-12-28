@@ -26,7 +26,15 @@ public enum CollaborationError: LocalizedError, Equatable {
 }
 
 public enum FilewisePaths {
-    public static var base: URL { if let raw = ProcessInfo.processInfo.environment["FILEWISE_HOME"], !raw.isEmpty { return URL(fileURLWithPath: raw, isDirectory: true) }; return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Filewise", isDirectory: true) }
+    public static var base: URL {
+        if let raw = ProcessInfo.processInfo.environment["FILEWISE_HOME"], !raw.isEmpty { return URL(fileURLWithPath: raw, isDirectory: true) }
+        if let testHome { return testHome }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Filewise", isDirectory: true)
+    }
+    /// 单测进程没设 FILEWISE_HOME（漏设，或 tearDown 清掉之后异步收尾才写）时落到这里，绝不碰用户真实的撤销记录和设置。
+    /// 按「XCTest 有没有加载」判断：直接用 xcrun xctest 跑时没有 XCTestConfigurationFilePath。
+    static let testHome: URL? = NSClassFromString("XCTestCase") == nil ? nil
+        : FileManager.default.temporaryDirectory.appendingPathComponent("FilewiseTests-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
     public static var roots: URL { base.appendingPathComponent("workspaces.json") }
     public static var plans: URL { base.appendingPathComponent("plans", isDirectory: true) }
     public static var journal: URL { base.appendingPathComponent("transactions.jsonl") }

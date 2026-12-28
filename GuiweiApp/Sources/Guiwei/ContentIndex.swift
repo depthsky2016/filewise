@@ -1152,9 +1152,7 @@ final class ContentIndex {
     /// 参数只给测试用（临时库、独立 defaults 域、指定根）；App 一律走 `shared` 的默认值。
     init(databaseURL: URL? = nil, defaults: UserDefaults = .standard, roots rootsOverride: [URL]? = nil) {
         self.defaults = defaults
-        self.databaseURL = databaseURL ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Filewise", isDirectory: true)
-            .appendingPathComponent("content-index.sqlite")
+        self.databaseURL = databaseURL ?? FilewisePaths.base.appendingPathComponent("content-index.sqlite")
         enabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? false
         if let rootsOverride {
             roots = rootsOverride
